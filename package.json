@@ -1,0 +1,15 @@
+{
+  "name": "bai-kiem-tra-sinh-hoc",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Website bài kiểm tra Sinh học – Thầy Phạm Minh Kiên",
+  "scripts": {
+    "dev": "node dev-server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0",
+    "exceljs": "^4.4.0"
+  }
+}

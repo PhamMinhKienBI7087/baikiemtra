@@ -1,0 +1,8 @@
+node_modules
+.data
+.env
+.env.local
+.vercel
+# Đề thi thật chứa đáp án: KHÔNG đưa lên GitHub công khai. Chỉ giữ đề mẫu.
+exams/*
+!exams/de-mau-giao-dien.json

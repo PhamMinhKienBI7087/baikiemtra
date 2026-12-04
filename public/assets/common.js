@@ -1,0 +1,53 @@
+// Hàm dùng chung cho các trang
+export const LEAF = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19c0-8 4-14 15-15 0 11-6 15-13 15" fill="#a3e635"/><path d="M4 20c3-6 7-9 12-11" stroke="#14532d" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+export function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Định dạng nội dung câu hỏi: **đậm**, *nghiêng* (ký hiệu gene), ^trên^, ~dưới~, xuống dòng.
+export function fmt(s) {
+  return esc(s)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/\*([^*\n]+)\*/g, '<i>$1</i>')
+    .replace(/\^([^^\n]+)\^/g, '<sup>$1</sup>')
+    .replace(/~([^~\n]+)~/g, '<sub>$1</sub>')
+    .replace(/\n/g, '<br>');
+}
+
+export function header(rightHtml = '') {
+  return `<header class="site-head"><div class="wrap">
+    <div class="logo">${LEAF}</div>
+    <div class="brand"><h1>SINH HỌC</h1><p>Thầy Phạm Minh Kiên</p></div>${rightHtml}
+  </div></header>`;
+}
+
+export function footer() {
+  return '<footer><div class="wrap">Môn Sinh học · Thầy Phạm Minh Kiên</div></footer>';
+}
+
+export async function api(path, opts = {}, token) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.body && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts = { ...opts, body: JSON.stringify(opts.body) }; }
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(path, { ...opts, headers });
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    const data = await res.json();
+    if (!res.ok) { const e = new Error(data.error || 'Có lỗi xảy ra'); e.status = res.status; e.data = data; throw e; }
+    return data;
+  }
+  if (!res.ok) throw new Error('Có lỗi xảy ra');
+  return res;
+}
+
+export const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+  sget(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+  sset(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+  sdel(k) { try { sessionStorage.removeItem(k); } catch {} },
+};
+
+export const num = (x) => String(Math.round(x * 100) / 100).replace('.', ',');

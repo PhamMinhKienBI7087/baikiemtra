@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Làm bài · Sinh học · Thầy Phạm Minh Kiên</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div id="head"></div>
+<div id="bar" class="sticky hidden"><div class="wrap"><div class="progress"><i id="pfill"></i></div><span class="pcount" id="pcount"></span></div></div>
+<main><div class="wrap" id="app"><div class="empty">Đang tải đề…</div></div></main>
+<div id="foot"></div>
+<script type="module">
+import { header, footer, api, esc, fmt, num, store } from '/assets/common.js';
+document.getElementById('head').innerHTML = header('<a class="head-link" href="/">← Danh sách bài</a>');
+document.getElementById('foot').innerHTML = footer();
+
+const qs = new URLSearchParams(location.search);
+const examId = qs.get('id') || '';
+const token = store.sget('bkt_admin') || '';
+const wantPreview = qs.get('preview') === '1' && !!token;
+const app = document.getElementById('app');
+const bar = document.getElementById('bar');
+let exam, isPreview = false, answers = [], info = {}, doing = false;
+
+const PARTS = {
+  mcq: ['Trắc nghiệm nhiều phương án lựa chọn', 'Mỗi câu chỉ chọn <b>một</b> đáp án đúng nhất.'],
+  tf: ['Trắc nghiệm đúng/sai', 'Mỗi câu có 4 ý a), b), c), d). Chọn <b>Đúng</b> hoặc <b>Sai</b> cho từng ý. Đúng càng nhiều ý, điểm càng cao.'],
+  short: ['Trả lời ngắn', 'Điền đáp án gồm <b>tối đa 4 ký tự</b> (chữ số và dấu phẩy). Nếu đáp án là số thập phân, em phải dùng <b>dấu phẩy (,)</b>, <b>không dùng dấu chấm (.)</b>. Ví dụ: <b>0,25</b>. Đáp án ngắn hơn 4 ký tự thì cứ điền đúng như vậy, không cần thêm cho đủ 4 ký tự.'],
+};
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+function blank(q) { return q.type === 'mcq' ? null : q.type === 'tf' ? [null, null, null, null] : ''; }
+const isAnswered = (q, a) => (q.type === 'mcq' ? a !== null : q.type === 'tf' ? a.every((v) => v !== null) : a !== '');
+const answeredCount = () => exam.questions.filter((q, i) => isAnswered(q, answers[i])).length;
+
+function updateProgress() {
+  const n = answeredCount(), t = exam.questions.length;
+  document.getElementById('pfill').style.width = (n / t * 100) + '%';
+  document.getElementById('pcount').textContent = `Đã làm ${n}/${t} câu`;
+}
+const saveDraft = () => store.set('bkt:draft:' + exam.id, JSON.stringify(answers));
+
+function partHeader(type, idx) {
+  return `<div class="part-title">Phần ${ROMAN[idx]}. ${PARTS[type][0]}</div><div class="note" style="margin-bottom:12px">${PARTS[type][1]}</div>`;
+}
+
+/* ---------- Làm bài ---------- */
+function questionHtml(q, i) {
+  const a = answers[i];
+  let body = '';
+  if (q.type === 'mcq') {
+    body = '<div class="opts">' + q.options.map((o, k) => {
+      const L = 'ABCD'[k];
+      return `<label class="opt ${a === L ? 'sel' : ''}"><input type="radio" name="q${i}" value="${L}" data-q="${i}" ${a === L ? 'checked' : ''}><span class="ltr">${L}</span><span>${fmt(o)}</span></label>`;
+    }).join('') + '</div>';
+  } else if (q.type === 'tf') {
+    body = '<table class="tf">' + q.statements.map((s, k) => `<tr><td class="st"><b>${'abcd'[k]})</b> ${fmt(s)}</td><td class="tfc">
+      <label class="tfbtn d ${a[k] === true ? 'sel' : ''}"><input type="radio" name="q${i}_${k}" value="1" data-q="${i}" data-k="${k}" ${a[k] === true ? 'checked' : ''}>Đúng</label><label class="tfbtn s ${a[k] === false ? 'sel' : ''}"><input type="radio" name="q${i}_${k}" value="0" data-q="${i}" data-k="${k}" ${a[k] === false ? 'checked' : ''}>Sai</label></td></tr>`).join('') + '</table>';
+  } else {
+    body = `<div class="short"><input type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4" placeholder="vd: 0,25" aria-label="Đáp án câu ${i + 1}" data-q="${i}" value="${esc(a)}"><div class="hint" id="hint${i}">Tối đa 4 ký tự · dùng dấu phẩy (,) cho số thập phân</div></div>`;
+  }
+  return `<div class="card q" id="q${i}"><div><span class="qno">Câu ${i + 1}</span><span class="pts">(${num(q.points)} điểm)</span></div>
+    <div class="qtext">${fmt(q.text)}</div>${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="Hình minh họa câu ${i + 1}">` : ''}${body}</div>`;
+}
+
+function renderExam() {
+  doing = true; bar.classList.remove('hidden');
+  let last = null, pi = -1;
+  const html = exam.questions.map((q, i) => {
+    let h = '';
+    if (q.type !== last) { pi++; h += partHeader(q.type, pi); last = q.type; }
+    return h + questionHtml(q, i);
+  }).join('');
+  app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy.</b> Bài nộp ở chế độ này được chấm nhưng <b>không lưu</b>.</div>' : ''}
+    <h2>${esc(exam.title)}</h2>${html}
+    <div class="submit-bar"><button class="btn big" id="submit">Nộp bài</button><span id="submsg" class="err"></span></div>`;
+  updateProgress();
+  const c = app;
+  c.addEventListener('change', (e) => {
+    const t = e.target; if (!t.matches('input[type=radio]')) return;
+    const i = +t.dataset.q, q = exam.questions[i];
+    if (q.type === 'mcq') {
+      answers[i] = t.value;
+      c.querySelectorAll(`input[name=q${i}]`).forEach((r) => r.closest('.opt').classList.toggle('sel', r.checked));
+    } else {
+      const k = +t.dataset.k; answers[i][k] = t.value === '1';
+      c.querySelectorAll(`input[name=q${i}_${k}]`).forEach((r) => r.closest('.tfbtn').classList.toggle('sel', r.checked));
+    }
+    updateProgress(); saveDraft();
+  });
+  c.addEventListener('input', (e) => {
+    const t = e.target; if (!t.matches('.short input')) return;
+    const i = +t.dataset.q, hint = document.getElementById('hint' + i);
+    let v = t.value;
+    if (v.includes('.')) {
+      t.value = t._prev || '';
+      hint.textContent = 'Dùng dấu phẩy (,) chứ không dùng dấu chấm (.). Ví dụ: 0,25'; hint.classList.add('bad'); return;
+    }
+    v = v.replace(/[^0-9,]/g, '');
+    if ((v.match(/,/g) || []).length > 1) v = t._prev || '';
+    t.value = v; t._prev = v; answers[i] = v;
+    hint.textContent = 'Tối đa 4 ký tự · dùng dấu phẩy (,) cho số thập phân'; hint.classList.remove('bad');
+    updateProgress(); saveDraft();
+  });
+  c.querySelectorAll('.short input').forEach((el) => (el._prev = el.value));
+  document.getElementById('submit').addEventListener('click', submit);
+}
+
+async function submit() {
+  const btn = document.getElementById('submit'), msg = document.getElementById('submsg');
+  msg.textContent = '';
+  const open = exam.questions.map((q, i) => (isAnswered(q, answers[i]) ? -1 : i)).filter((i) => i >= 0);
+  if (open.length && !confirm(`Em còn ${open.length} câu chưa làm xong (câu ${open.slice(0, 8).map((i) => i + 1).join(', ')}${open.length > 8 ? '…' : ''}). Vẫn nộp bài?`)) {
+    document.getElementById('q' + open[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+  }
+  btn.disabled = true; btn.textContent = 'Đang nộp…';
+  try {
+    const res = await api('/api/submit', { method: 'POST', body: { examId: exam.id, student: info, answers, preview: isPreview } }, token);
+    doing = false; store.del('bkt:draft:' + exam.id);
+    renderResult(res);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Nộp bài';
+    msg.textContent = e.message + (e.status ? '' : ' Em kiểm tra mạng rồi thử nộp lại; bài làm vẫn còn trên màn hình.');
+  }
+}
+
+/* ---------- Kết quả ---------- */
+const TF = (v) => (v === true ? 'Đúng' : v === false ? 'Sai' : '(bỏ trống)');
+
+function explainHtml(ex) {
+  if (!ex || (Array.isArray(ex) && !ex.length)) return '';
+  const inner = Array.isArray(ex) ? '<ul>' + ex.map((s, k) => `<li><b>${'abcd'[k] || k + 1})</b> ${fmt(s)}</li>`).join('') + '</ul>' : fmt(ex);
+  return `<div class="explain"><b class="t">Lời giải</b>${inner}</div>`;
+}
+
+function reviewHtml(q, i, it) {
+  const state = it.isCorrect ? 'right' : (q.type === 'tf' && it.earned > 0 ? 'half' : 'wrong');
+  const verdict = it.isCorrect ? `<span class="verdict r">Đúng · +${num(it.earned)}đ</span>`
+    : state === 'half' ? `<span class="verdict h">Đúng ${it.parts.filter(Boolean).length}/4 ý · +${num(it.earned)}đ</span>`
+    : '<span class="verdict w">Chưa đúng · 0đ</span>';
+  let body = '';
+  if (q.type === 'mcq') {
+    body = '<div class="opts">' + q.options.map((o, k) => {
+      const L = 'ABCD'[k]; const cls = L === it.correct ? 'correct' : (L === it.given ? 'incorrect' : '');
+      return `<div class="opt static ${cls}"><span class="ltr">${L}</span><span>${fmt(o)}${L === it.given ? ' <b>← em chọn</b>' : ''}${L === it.correct ? ' <b>✓ đáp án đúng</b>' : ''}</span></div>`;
+    }).join('') + '</div>';
+  } else if (q.type === 'tf') {
+    body = '<table class="tf">' + q.statements.map((s, k) => `<tr><td class="st ${it.parts[k] ? 'right' : 'wrong'}" style="border-right:1.5px solid var(--line);border-radius:12px"><b>${'abcd'[k]})</b> ${fmt(s)}
+      <div class="review-ans"><span class="chip ${it.parts[k] ? 'good' : 'bad'}">Em chọn: ${TF(it.given[k])}</span><span class="chip good">Đáp án: ${TF(it.correct[k])}</span></div></td></tr>`).join('') + '</table>';
+  } else {
+    body = `<div class="review-ans"><span class="chip ${it.isCorrect ? 'good' : 'bad'}">Em điền: ${it.given === '' ? '(bỏ trống)' : esc(it.given)}</span><span class="chip good">Đáp án: ${esc(it.correct)}</span></div>`;
+  }
+  return `<div class="card q ${state}"><div><span class="qno">Câu ${i + 1}</span>${verdict}</div>
+    <div class="qtext">${fmt(q.text)}</div>${q.image ? `<img class="qimg" src="${esc(q.image)}" alt="">` : ''}${body}${explainHtml(it.explanation)}</div>`;
+}
+
+function renderResult(res) {
+  bar.classList.add('hidden');
+  const pct = Math.round((res.score / res.maxScore) * 100);
+  const nOK = res.items.filter((x) => x.isCorrect).length;
+  let last = null, pi = -1;
+  const rows = exam.questions.map((q, i) => {
+    let h = ''; if (q.type !== last) { pi++; h += `<div class="part-title">Phần ${ROMAN[pi]}. ${PARTS[q.type][0]}</div>`; last = q.type; }
+    return h + reviewHtml(q, i, res.items[i]);
+  }).join('');
+  app.innerHTML = `<div class="score-hero"><div>Kết quả của ${esc(info.name || 'em')}</div>
+      <div class="big">${num(res.score)} <small>/ ${num(res.maxScore)} điểm</small></div>
+      <p>${pct}% · đúng hoàn toàn ${nOK}/${exam.questions.length} câu</p>
+      <p>${res.saved ? 'Bài làm đã được ghi nhận. Em xem lời giải bên dưới nhé.' : 'Chế độ xem thử: bài này không được lưu.'}</p></div>
+    ${rows}
+    <div class="submit-bar"><a class="btn big" href="/">Về danh sách bài</a><button class="btn ghost big" id="again">Làm lại bài này</button></div>`;
+  document.getElementById('again').onclick = () => { answers = exam.questions.map(blank); renderExam(); window.scrollTo({ top: 0 }); };
+  window.scrollTo({ top: 0 });
+}
+
+/* ---------- Mở đầu ---------- */
+function renderIntro() {
+  const saved = JSON.parse(store.get('bkt:info') || '{}');
+  app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b> (đề đang khóa hoặc có tham số xem thử). Bài nộp được chấm nhưng không lưu.</div>' : ''}
+    <div class="card"><h2>${esc(exam.title)}</h2>
+      ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}
+      <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span><span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
+      <div class="note">Em điền thông tin bên dưới rồi bấm <b>Bắt đầu làm bài</b>. Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.</div></div>
+    <form class="card" id="info" novalidate><h2>Thông tin của em</h2>
+      <div class="grid2">
+        <div><label class="f" for="name">Họ và tên *</label><input type="text" id="name" autocomplete="name" maxlength="80" value="${esc(saved.name)}"></div>
+        <div><label class="f" for="cls">Lớp *</label><input type="text" id="cls" maxlength="30" placeholder="vd: 12A1" value="${esc(saved.className)}"></div>
+        <div><label class="f" for="school">Trường *</label><input type="text" id="school" maxlength="100" value="${esc(saved.school)}"></div>
+        <div><label class="f" for="prov">Tỉnh/Thành phố *</label><input type="text" id="prov" maxlength="60" value="${esc(saved.province)}"></div>
+      </div>
+      <p class="err" id="ierr"></p>
+      <div class="submit-bar"><button class="btn big" type="submit">Bắt đầu làm bài →</button></div></form>`;
+  document.getElementById('info').addEventListener('submit', (e) => {
+    e.preventDefault();
+    info = { name: v('name'), className: v('cls'), school: v('school'), province: v('prov') };
+    if (!isPreview && (info.name.length < 2 || !info.className || info.school.length < 2 || info.province.length < 2)) {
+      document.getElementById('ierr').textContent = 'Em điền đủ cả 4 thông tin nhé (họ tên, lớp, trường, tỉnh/thành phố).'; return;
+    }
+    store.set('bkt:info', JSON.stringify(info));
+    renderExam(); window.scrollTo({ top: 0 });
+  });
+  function v(id) { return document.getElementById(id).value.replace(/\s+/g, ' ').trim(); }
+}
+
+/* ---------- Khởi động ---------- */
+try {
+  const r = await api('/api/exams?id=' + encodeURIComponent(examId), {}, token);
+  exam = r.exam; isPreview = !!r.preview || wantPreview;
+  document.title = exam.title + ' · Sinh học · Thầy Phạm Minh Kiên';
+  answers = exam.questions.map(blank);
+  try {
+    const d = JSON.parse(store.get('bkt:draft:' + exam.id) || 'null');
+    if (Array.isArray(d) && d.length === answers.length) {
+      answers = d.map((a, i) => {
+        const q = exam.questions[i];
+        if (q.type === 'mcq') return ['A', 'B', 'C', 'D'].includes(a) ? a : null;
+        if (q.type === 'tf') return Array.isArray(a) && a.length === 4 ? a.map((x) => (x === true ? true : x === false ? false : null)) : [null, null, null, null];
+        return typeof a === 'string' && /^[0-9,]{0,4}$/.test(a) ? a : '';
+      });
+    }
+  } catch {}
+  renderIntro();
+  window.addEventListener('beforeunload', (e) => { if (doing && answeredCount() > 0) { e.preventDefault(); e.returnValue = ''; } });
+} catch (e) {
+  app.innerHTML = `<div class="card empty"><h2>${e.data?.locked ? 'Bài kiểm tra đang khóa' : 'Không mở được bài'}</h2><p>${esc(e.message)}</p><a class="btn" href="/">Về danh sách bài</a></div>`;
+}
+</script>
+</body>
+</html>

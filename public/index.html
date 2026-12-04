@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bài kiểm tra Sinh học · Thầy Phạm Minh Kiên</title>
+<meta name="description" content="Làm bài kiểm tra Sinh học trực tuyến, xem kết quả và lời giải ngay sau khi nộp.">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div id="head"></div>
+<main><div class="wrap">
+  <h2>Danh sách bài kiểm tra</h2>
+  <p class="lead">Chọn một bài đang mở để làm. Sau khi nộp, em xem được điểm, đáp án đúng và lời giải ngay.</p>
+  <div id="list"><div class="empty">Đang tải…</div></div>
+</div></main>
+<div id="foot"></div>
+<script type="module">
+import { header, footer, api, esc, num, fmt } from '/assets/common.js';
+document.getElementById('head').innerHTML = header();
+document.getElementById('foot').innerHTML = footer();
+const list = document.getElementById('list');
+try {
+  const { exams } = await api('/api/exams');
+  if (!exams.length) list.innerHTML = '<div class="card empty">Chưa có bài kiểm tra nào. Em quay lại sau nhé.</div>';
+  else {
+    let firstOpen = true;
+    list.innerHTML = exams.map((e) => {
+      const open = e.status === 'open';
+      const isNew = open && firstOpen; if (open) firstOpen = false;
+      return `<div class="card exam-card ${open ? '' : 'is-locked'}">
+        <div>
+          <h3>${esc(e.title)}</h3>
+          ${e.description ? `<p>${fmt(e.description)}</p>` : ''}
+          <div class="tags">
+            ${isNew ? '<span class="tag new">Đang ưu tiên</span>' : ''}
+            <span class="tag">${e.questionCount} câu</span>
+            <span class="tag">Tổng ${num(e.maxScore)} điểm</span>
+            ${open ? '' : '<span class="tag locked">Đã khóa</span>'}
+          </div>
+        </div>
+        ${open ? `<a class="btn big" href="/exam.html?id=${encodeURIComponent(e.id)}">Làm bài →</a>` : '<button class="btn big" disabled>Đã khóa</button>'}
+      </div>`;
+    }).join('');
+  }
+} catch (e) {
+  list.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`;
+}
+</script>
+</body>
+</html>

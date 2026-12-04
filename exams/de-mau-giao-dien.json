@@ -1,0 +1,94 @@
+{
+  "id": "de-mau-giao-dien",
+  "title": "Đề mẫu: Di truyền học cơ bản (thử giao diện)",
+  "description": "Đề mẫu gồm 3 dạng câu hỏi để thầy xem thử giao diện. Nội dung chỉ dùng để thử, thầy sẽ thay bằng đề thật.",
+  "tfScale": [0, 0.1, 0.25, 0.5, 1],
+  "questions": [
+    {
+      "type": "mcq",
+      "text": "Đơn phân cấu tạo nên phân tử DNA là",
+      "options": ["amino acid.", "nucleotide.", "glucose.", "fatty acid."],
+      "answer": "B",
+      "points": 0.25,
+      "explanation": "DNA là polymer sinh học, được cấu tạo từ các đơn phân là nucleotide. Mỗi nucleotide gồm một phân tử đường deoxyribose, một nhóm phosphate và một trong bốn loại base nitrogen: A, T, G, C. Amino acid là đơn phân của protein, glucose là đơn phân của tinh bột và cellulose."
+    },
+    {
+      "type": "mcq",
+      "text": "Trong quá trình dịch mã, bộ ba đối mã (anticodon) nằm trên phân tử nào sau đây?",
+      "options": ["mRNA.", "tRNA.", "rRNA.", "DNA."],
+      "answer": "B",
+      "points": 0.25,
+      "explanation": "Bộ ba đối mã nằm ở một thùy của phân tử tRNA và bắt đôi bổ sung với codon trên mRNA, nhờ đó amino acid do tRNA mang được đưa đến đúng vị trí trên ribosome. Codon nằm trên mRNA."
+    },
+    {
+      "type": "mcq",
+      "text": "Bệnh hồng cầu hình liềm ở người là do đột biến thuộc dạng nào sau đây?",
+      "options": [
+        "Đột biến gene dạng thay thế một cặp nucleotide.",
+        "Đột biến mất đoạn nhiễm sắc thể.",
+        "Đột biến lệch bội.",
+        "Đột biến đa bội."
+      ],
+      "answer": "A",
+      "points": 0.25,
+      "explanation": "Allele quy định hemoglobin hình liềm khác allele bình thường ở một cặp nucleotide trên gene mã hóa chuỗi β-globin. Sự thay thế này làm amino acid ở vị trí số 6 của chuỗi β-globin bị thay đổi (glutamic acid thành valine). Đây là đột biến gene, không phải đột biến cấu trúc hay số lượng nhiễm sắc thể."
+    },
+    {
+      "type": "tf",
+      "text": "Khi nói về quá trình nhân đôi DNA ở sinh vật nhân thực, các phát biểu sau đúng hay sai?",
+      "statements": [
+        "Enzyme DNA polymerase tổng hợp mạch mới theo chiều 5' → 3'.",
+        "Trên mỗi chạc sao chép, cả hai mạch mới đều được tổng hợp liên tục.",
+        "Quá trình nhân đôi diễn ra theo nguyên tắc bổ sung và nguyên tắc bán bảo tồn.",
+        "Enzyme ligase có vai trò tháo xoắn phân tử DNA."
+      ],
+      "answer": [true, false, true, false],
+      "points": 1,
+      "explanation": [
+        "Đúng. DNA polymerase chỉ gắn nucleotide vào đầu 3' của mạch đang tổng hợp, nên mạch mới luôn kéo dài theo chiều 5' → 3'.",
+        "Sai. Trên một chạc sao chép, chỉ mạch được tổng hợp theo chiều cùng chiều tháo xoắn (mạch dẫn đầu) là liên tục; mạch còn lại (mạch trễ) được tổng hợp gián đoạn thành các đoạn Okazaki.",
+        "Đúng. Các nucleotide tự do bắt đôi bổ sung với mạch khuôn (A–T, G–C), và mỗi phân tử DNA con có một mạch cũ, một mạch mới (bán bảo tồn).",
+        "Sai. Việc tháo xoắn do enzyme helicase thực hiện. Ligase nối các đoạn Okazaki lại với nhau."
+      ]
+    },
+    {
+      "type": "tf",
+      "text": "Ở một loài thực vật, màu hoa do một gene có 2 allele quy định, allele *A* quy định hoa đỏ trội hoàn toàn so với allele *a* quy định hoa trắng. Cho cây hoa đỏ dị hợp tự thụ phấn, các phát biểu sau đúng hay sai?",
+      "statements": [
+        "Đời con có 3 loại kiểu gene.",
+        "Ở đời con, tỉ lệ cây hoa đỏ là 1/2.",
+        "Trong số các cây hoa đỏ ở đời con, tỉ lệ cây thuần chủng là 1/3.",
+        "Nếu cho các cây hoa trắng ở đời con tự thụ phấn thì đời sau toàn cây hoa trắng."
+      ],
+      "answer": [true, false, true, true],
+      "points": 1,
+      "explanation": [
+        "Đúng. *Aa* × *Aa* cho 1 *AA* : 2 *Aa* : 1 *aa*, tức 3 loại kiểu gene.",
+        "Sai. Hoa đỏ gồm *AA* và *Aa* nên chiếm 1/4 + 2/4 = 3/4, không phải 1/2.",
+        "Đúng. Trong nhóm hoa đỏ có *AA* : *Aa* = 1 : 2, nên cây thuần chủng (*AA*) chiếm 1/3.",
+        "Đúng. Cây hoa trắng có kiểu gene *aa*, tự thụ phấn chỉ cho đời con *aa*."
+      ]
+    },
+    {
+      "type": "short",
+      "text": "Một gene có chiều dài 5100 Å. Tổng số nucleotide của gene này là bao nhiêu? (Biết chiều dài mỗi nucleotide trên một mạch là 3,4 Å.)",
+      "answer": "3000",
+      "points": 0.25,
+      "explanation": "Chiều dài gene bằng chiều dài của một mạch: số nucleotide trên một mạch = 5100 : 3,4 = 1500. Gene có hai mạch nên tổng số nucleotide = 1500 × 2 = 3000."
+    },
+    {
+      "type": "short",
+      "text": "Cho phép lai *AaBb* × *AaBb*. Biết mỗi gene quy định một tính trạng, trội hoàn toàn và các gene phân li độc lập. Ở đời con, tỉ lệ cá thể có kiểu gene *AaBb* là bao nhiêu? (Viết dưới dạng số thập phân.)",
+      "answer": "0,25",
+      "points": 0.25,
+      "explanation": "*Aa* × *Aa* cho đời con *Aa* với tỉ lệ 1/2; *Bb* × *Bb* cho đời con *Bb* với tỉ lệ 1/2. Hai cặp gene phân li độc lập nên tỉ lệ *AaBb* = 1/2 × 1/2 = 1/4 = 0,25."
+    },
+    {
+      "type": "short",
+      "text": "Cho phép lai *AaBb* × *AaBb* (các gene phân li độc lập). Ở đời con có tối đa bao nhiêu loại kiểu gene?",
+      "answer": "9",
+      "points": 0.25,
+      "explanation": "Mỗi phép lai *Aa* × *Aa* và *Bb* × *Bb* cho 3 loại kiểu gene. Do phân li độc lập nên số loại kiểu gene ở đời con là 3 × 3 = 9."
+    }
+  ]
+}

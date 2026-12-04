@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Quản trị · Sinh học · Thầy Phạm Minh Kiên</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div id="head"></div>
+<main><div class="wrap" id="app"></div></main>
+<div id="foot"></div>
+<script type="module">
+import { header, footer, api, esc, num, store } from '/assets/common.js';
+document.getElementById('head').innerHTML = header('<a class="head-link" href="/">Trang học sinh</a>');
+document.getElementById('foot').innerHTML = footer();
+const app = document.getElementById('app');
+let token = store.sget('bkt_admin') || '';
+
+function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+const A = (action, opts = {}, qs = '') => api(`/api/admin?action=${action}${qs}`, opts, token);
+const post = (action, body) => A(action, { method: 'POST', body });
+
+function loginView(msg = '') {
+  app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập quản trị</h2>
+    <p class="lead">Chỉ thầy Phạm Minh Kiên dùng trang này.</p>
+    <label class="f" for="pw">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
+    <p class="err">${esc(msg)}</p><div class="submit-bar"><button class="btn" type="submit">Đăng nhập</button></div></form>`;
+  document.getElementById('lg').onsubmit = async (e) => {
+    e.preventDefault();
+    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value } });
+      token = r.token; store.sset('bkt_admin', token); dash(); }
+    catch (er) { loginView(er.message); }
+  };
+}
+
+async function dash() {
+  let exams;
+  try { exams = (await A('list')).exams; } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Các bài kiểm tra</h2>
+      <div style="display:flex;gap:8px"><button class="btn" id="add">+ Thêm đề</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
+    <p class="lead" style="margin-top:6px">Bài đang mở nằm trên, bài vừa mở hoặc vừa “đưa lên đầu” nằm trên cùng. Đề mới thêm luôn ở trạng thái khóa để thầy kiểm tra trước.</p>
+    <div id="exams">${exams.length ? exams.map(card).join('') : '<div class="card empty">Chưa có đề nào. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div>`;
+  document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
+  document.getElementById('add').onclick = addView;
+  app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act, b.dataset.id, b)));
+}
+
+function card(e) {
+  const open = e.status === 'open';
+  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div>
+      <h3 style="margin:0 0 4px;color:var(--g900)">${esc(e.title)}</h3>
+      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span></div></div></div>
+    <div class="actions">
+      ${open ? `<button class="btn sm warn" data-act="lock" data-id="${esc(e.id)}">Khóa bài</button><button class="btn sm ghost" data-act="pin" data-id="${esc(e.id)}">Đưa lên đầu</button>`
+        : `<button class="btn sm" data-act="open" data-id="${esc(e.id)}">Mở bài &amp; đưa lên đầu</button>`}
+      <a class="btn sm ghost" href="/exam.html?id=${encodeURIComponent(e.id)}&preview=1" target="_blank" rel="noopener">Xem thử</a>
+      <button class="btn sm ghost" data-act="results" data-id="${esc(e.id)}">Kết quả</button>
+      <button class="btn sm ghost" data-act="excel" data-id="${esc(e.id)}">Tải Excel</button>
+      <button class="btn sm ghost" data-act="json" data-id="${esc(e.id)}">Tải JSON đề</button>
+      <button class="btn sm warn" data-act="clear" data-id="${esc(e.id)}">Xóa bài nộp</button>
+      <button class="btn sm warn" data-act="del" data-id="${esc(e.id)}">Xóa đề</button></div></div>`;
+}
+
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+
+async function act(kind, id, btn) {
+  try {
+    if (kind === 'open') { await post('status', { id, status: 'open' }); toast('Đã mở và đưa lên đầu'); return dash(); }
+    if (kind === 'lock') { await post('status', { id, status: 'locked' }); toast('Đã khóa bài'); return dash(); }
+    if (kind === 'pin') { await post('pin', { id }); toast('Đã đưa lên đầu'); return dash(); }
+    if (kind === 'excel') { btn.disabled = true; const r = await A('export', {}, '&id=' + encodeURIComponent(id)); download(await r.blob(), `ket-qua-${id}.xlsx`); btn.disabled = false; return; }
+    if (kind === 'json') { const { exam } = await A('get', {}, '&id=' + encodeURIComponent(id)); return download(new Blob([JSON.stringify(exam, null, 2)], { type: 'application/json' }), `${id}.json`); }
+    if (kind === 'results') return resultsView(id);
+    if (kind === 'clear') { if (!confirm('Xóa TOÀN BỘ bài nộp của đề này? Không khôi phục được.')) return; await post('clear', { id }); toast('Đã xóa bài nộp'); return dash(); }
+    if (kind === 'del') { if (!confirm('Xóa đề này và toàn bộ bài nộp? Không khôi phục được.')) return; await post('delete', { id }); toast('Đã xóa đề'); return dash(); }
+  } catch (e) { if (btn) btn.disabled = false; alert(e.message); }
+}
+
+async function resultsView(id) {
+  const panel = document.getElementById('panel'); panel.innerHTML = '<div class="card empty">Đang tải kết quả…</div>';
+  const { exam, rows } = await A('results', {}, '&id=' + encodeURIComponent(id));
+  const sc = rows.map((r) => r.score), avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0;
+  panel.innerHTML = `<div class="card"><h2>Kết quả: ${esc(exam.title)}</h2>
+    <div class="stats"><div class="stat"><b>${rows.length}</b>lượt nộp</div><div class="stat"><b>${num(avg)}</b>điểm TB (/${num(exam.maxScore)})</div>
+      <div class="stat"><b>${sc.length ? num(Math.max(...sc)) : '–'}</b>cao nhất</div><div class="stat"><b>${sc.length ? num(Math.min(...sc)) : '–'}</b>thấp nhất</div></div>
+    <button class="btn sm" id="x">Tải Excel đầy đủ</button>
+    <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Họ tên</th><th>Lớp</th><th>Trường</th><th>Tỉnh/TP</th><th>Lần</th><th>Điểm</th><th>Nộp lúc</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.className)}</td><td>${esc(r.school)}</td><td>${esc(r.province)}</td><td>${r.attempt}</td><td><b>${num(r.score)}</b></td><td>${new Date(r.submittedAt).toLocaleString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }).replace(',', '')}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Chưa có bài nộp.</td></tr>'}
+    </tbody></table></div></div>`;
+  document.getElementById('x').onclick = (ev) => act('excel', id, ev.target);
+  panel.scrollIntoView({ behavior: 'smooth' });
+}
+
+function addView() {
+  document.getElementById('panel').innerHTML = `<div class="card"><h2>Thêm đề mới</h2>
+    <p class="lead">Dán nội dung JSON của đề (do em soạn cùng thầy) hoặc chọn file .json. Đề mới ở trạng thái <b>khóa</b>; thầy bấm “Xem thử” kiểm tra rồi mới “Mở bài”.</p>
+    <input type="file" id="file" accept=".json,application/json" style="margin-bottom:10px">
+    <textarea id="json" placeholder='{ "title": "...", "questions": [ ... ] }'></textarea>
+    <label style="display:block;margin:10px 0"><input type="checkbox" id="rep"> Ghi đè nếu đã có đề trùng id (giữ nguyên các bài nộp cũ)</label>
+    <div class="submit-bar"><button class="btn" id="go">Thêm đề</button><button class="btn ghost" id="cancel">Hủy</button></div><div id="res"></div></div>`;
+  document.getElementById('cancel').onclick = () => (document.getElementById('panel').innerHTML = '');
+  document.getElementById('file').onchange = async (e) => { const f = e.target.files[0]; if (f) document.getElementById('json').value = await f.text(); };
+  document.getElementById('go').onclick = async () => {
+    const out = document.getElementById('res'); out.innerHTML = '';
+    let exam; try { exam = JSON.parse(document.getElementById('json').value); } catch (e) { out.innerHTML = `<p class="err">JSON chưa đúng cú pháp: ${esc(e.message)}</p>`; return; }
+    try { const r = await post('import', { exam, replace: document.getElementById('rep').checked }); toast(`Đã thêm đề (${r.questions} câu, ${num(r.maxScore)} điểm)`); dash(); }
+    catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>` + (e.data?.details ? '<ul class="err">' + e.data.details.map((d) => `<li>${esc(d)}</li>`).join('') + '</ul>' : ''); }
+  };
+  document.getElementById('panel').scrollIntoView({ behavior: 'smooth' });
+}
+
+token ? dash() : loginView();
+</script>
+</body>
+</html>
