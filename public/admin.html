@@ -41,12 +41,13 @@ async function dash() {
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Các bài kiểm tra</h2>
       <div style="display:flex;gap:8px"><button class="btn" id="add">+ Thêm đề</button><button class="btn ghost" id="usersbtn">Tài khoản học sinh</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
     <p class="lead" style="margin-top:6px">Bài đang mở nằm trên, bài vừa mở hoặc vừa “đưa lên đầu” nằm trên cùng. Đề mới thêm luôn ở trạng thái khóa để thầy kiểm tra trước.</p>
-    <div id="exams">${exams.length ? exams.map(card).join('') : '<div class="card empty">Chưa có đề nào. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div>`;
+    <div id="exams">${exams.length ? exams.map(card).join('') : '<div class="card empty">Chưa có đề nào. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div><div id="upanel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
   document.getElementById('add').onclick = addView;
   app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act, b.dataset.id, b)));
   app.querySelectorAll('[data-grade]').forEach((s2) => (s2.onchange = async () => { try { await post('setgrade', { id: s2.dataset.grade, grade: s2.value }); toast('Đã đổi khối được làm bài'); dash(); } catch (e) { alert(e.message); } }));
-  document.getElementById('usersbtn').onclick = usersView;
+  document.getElementById('usersbtn').onclick = () => { usersView(); document.getElementById('upanel').scrollIntoView({ behavior: 'smooth' }); };
+  usersView();
 }
 
 function card(e) {
@@ -97,17 +98,19 @@ async function resultsView(id) {
 }
 
 async function usersView() {
-  const panel = document.getElementById('panel'); panel.innerHTML = '<div class="card empty">Đang tải tài khoản…</div>';
-  const { users } = await A('users');
+  const panel = document.getElementById('upanel'); if (!panel) return;
+  if (!panel.innerHTML) panel.innerHTML = '<div class="card empty">Đang tải tài khoản…</div>';
+  let users; try { ({ users } = await A('users')); } catch (e) { panel.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
   panel.innerHTML = `<div class="card"><h2>Tài khoản học sinh (${users.length})</h2>
-    <button class="btn sm" id="ux">Tải Excel tài khoản</button>
+    <button class="btn sm" id="ur">Làm mới</button> <button class="btn sm" id="ux">Tải Excel tài khoản</button>
     <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
     ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap"><button class="btn sm" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm warn" data-du="${esc(u.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Chưa có tài khoản.</td></tr>'}
     </tbody></table></div></div>`;
+  document.getElementById('ur').onclick = async (ev) => { ev.target.disabled = true; await usersView(); };
   document.getElementById('ux').onclick = async (ev) => { ev.target.disabled = true; try { const r = await A('exportusers'); download(await r.blob(), 'tai-khoan-hoc-sinh.xlsx'); } catch (e) { alert(e.message); } ev.target.disabled = false; };
   panel.querySelectorAll('[data-ru]').forEach((b) => (b.onclick = async () => { const n = prompt('Sửa họ tên cho tài khoản ' + b.dataset.ru + ':', b.dataset.nm); if (n === null || !n.trim()) return; try { await post('renameuser', { username: b.dataset.ru, name: n }); } catch (e) { alert(e.message); } usersView(); }));
   panel.querySelectorAll('[data-du]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa tài khoản ' + b.dataset.du + '? Bài đã nộp vẫn giữ.')) return; await post('deleteuser', { username: b.dataset.du }); usersView(); }));
-  panel.scrollIntoView({ behavior: 'smooth' });
+  
 }
 
 function addView() {
