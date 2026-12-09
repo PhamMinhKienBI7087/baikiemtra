@@ -159,6 +159,11 @@ export default wrap(async (req, res) => {
       const us = await store.listUsers();
       return send(res, 200, { users: us.map((u) => ({ username: u.displayName, password: decryptPw(u.pwEnc), name: u.name, grade: u.grade, school: u.school, province: u.province, createdAt: u.createdAt })) });
     }
+    case 'renameuser': {
+      const name = String(b.name || '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (name.length < 2) return send(res, 400, { error: 'Tên không hợp lệ.' });
+      await store.renameUser(String(b.username || '').toLowerCase(), name); return send(res, 200, { ok: true });
+    }
     case 'deleteuser': {
       await store.deleteUser(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
     }
