@@ -30,6 +30,7 @@ export async function api(path, opts = {}, token) {
   const headers = { ...(opts.headers || {}) };
   if (opts.body && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts = { ...opts, body: JSON.stringify(opts.body) }; }
   if (token) headers.Authorization = 'Bearer ' + token;
+  try { const ut = localStorage.getItem('bkt_user'); if (ut) headers['X-User-Token'] = ut; } catch {}
   const res = await fetch(path, { ...opts, headers });
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) {

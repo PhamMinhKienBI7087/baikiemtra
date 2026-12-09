@@ -4,6 +4,7 @@ import { validateExam } from '../lib/validate.js';
 import { checkPassword, makeToken, isAdmin } from '../lib/auth.js';
 import { send, body, wrap } from '../lib/http.js';
 import { sortExams } from './exams.js';
+import { decryptPw } from '../lib/user.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GREEN = 'FF166534', OK = 'FFDCFCE7', BAD = 'FFFEE2E2', HALF = 'FFFEF3C7';
@@ -105,6 +106,16 @@ async function buildWorkbook(row, subs) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+async function usersWorkbook(users) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Sinh học – Thầy Phạm Minh Kiên';
+  const ws = wb.addWorksheet('Tài khoản học sinh');
+  headerRow(ws, ['STT', 'Tên đăng nhập', 'Mật khẩu', 'Họ và tên', 'Khối', 'Trường', 'Tỉnh/Thành phố', 'Đăng ký lúc']);
+  users.forEach((u, i) => ws.addRow([i + 1, u.displayName, decryptPw(u.pwEnc), u.name, u.grade, u.school, u.province, fmtTime(u.createdAt)]));
+  [6, 26, 18, 28, 8, 32, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 export default wrap(async (req, res) => {
   const action = String(req.query?.action || '');
 
@@ -138,6 +149,26 @@ export default wrap(async (req, res) => {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       await store.setStatus(id, b.status === 'open' ? 'open' : 'locked');
       return send(res, 200, { ok: true });
+    case 'setgrade': {
+      if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
+      const g = Number(b.grade);
+      await store.setGrade(id, [10, 11, 12].includes(g) ? g : null);
+      return send(res, 200, { ok: true });
+    }
+    case 'users': {
+      const us = await store.listUsers();
+      return send(res, 200, { users: us.map((u) => ({ username: u.displayName, password: decryptPw(u.pwEnc), name: u.name, grade: u.grade, school: u.school, province: u.province, createdAt: u.createdAt })) });
+    }
+    case 'deleteuser': {
+      await store.deleteUser(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
+    }
+    case 'exportusers': {
+      const buf = await usersWorkbook(await store.listUsers());
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="tai-khoan-hoc-sinh.xlsx"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(buf);
+    }
     case 'pin':
       await store.pin(id); return send(res, 200, { ok: true });
     case 'delete':

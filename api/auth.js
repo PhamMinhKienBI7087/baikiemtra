@@ -1,0 +1,44 @@
+import { getStore } from '../lib/store.js';
+import { send, body, wrap } from '../lib/http.js';
+import { encryptPw, pwEquals, makeUserToken, currentUser, publicUser } from '../lib/user.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+export default wrap(async (req, res) => {
+  const action = String(req.query?.action || '');
+  const store = await getStore();
+
+  if (action === 'me') {
+    const u = await currentUser(req, store);
+    return u ? send(res, 200, { user: publicUser(u) }) : send(res, 401, { error: 'Chưa đăng nhập.' });
+  }
+  if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+  const b = body(req);
+
+  if (action === 'register') {
+    const display = clean(b.username, 40);
+    const username = display.toLowerCase();
+    const pw = String(b.password ?? '');
+    const name = clean(b.name, 80), school = clean(b.school, 100), province = clean(b.province, 60);
+    const grade = Number(b.grade);
+    if (!/^[a-z0-9._@+-]{3,40}$/.test(username)) return send(res, 400, { error: 'Tên đăng nhập gồm 3–40 ký tự: chữ không dấu, số và . _ @ + -' });
+    if (pw.length < 4 || pw.length > 40 || /[\u0000-\u001f\u007f]/.test(pw)) return send(res, 400, { error: 'Mật khẩu từ 4 đến 40 ký tự.' });
+    if (name.split(' ').length < 2 || name.length < 4) return send(res, 400, { error: 'Em nhập họ và tên thật đầy đủ nhé.' });
+    if (![10, 11, 12].includes(grade)) return send(res, 400, { error: 'Em chọn khối lớp 10, 11 hoặc 12.' });
+    if (school.length < 2) return send(res, 400, { error: 'Em nhập tên trường.' });
+    if (province.length < 2) return send(res, 400, { error: 'Em nhập tỉnh/thành phố.' });
+    const ok = await store.createUser({ username, displayName: display, name, grade, school, province, pwEnc: encryptPw(pw) });
+    if (!ok) return send(res, 409, { error: 'Tên đăng nhập này đã có người dùng, em chọn tên khác nhé.' });
+    const u = await store.getUser(username);
+    return send(res, 200, { token: makeUserToken(username), user: publicUser(u) });
+  }
+
+  if (action === 'login') {
+    const username = clean(b.username, 40).toLowerCase();
+    const u = username ? await store.getUser(username) : null;
+    if (!u || !pwEquals(u.pwEnc, String(b.password ?? ''))) { await sleep(700); return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu.' }); }
+    return send(res, 200, { token: makeUserToken(username), user: publicUser(u) });
+  }
+  return send(res, 404, { error: 'Không có thao tác này.' });
+});

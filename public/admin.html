@@ -39,22 +39,25 @@ async function dash() {
   let exams;
   try { exams = (await A('list')).exams; } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Các bài kiểm tra</h2>
-      <div style="display:flex;gap:8px"><button class="btn" id="add">+ Thêm đề</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
+      <div style="display:flex;gap:8px"><button class="btn" id="add">+ Thêm đề</button><button class="btn ghost" id="usersbtn">Tài khoản học sinh</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
     <p class="lead" style="margin-top:6px">Bài đang mở nằm trên, bài vừa mở hoặc vừa “đưa lên đầu” nằm trên cùng. Đề mới thêm luôn ở trạng thái khóa để thầy kiểm tra trước.</p>
     <div id="exams">${exams.length ? exams.map(card).join('') : '<div class="card empty">Chưa có đề nào. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
   document.getElementById('add').onclick = addView;
   app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act, b.dataset.id, b)));
+  app.querySelectorAll('[data-grade]').forEach((s2) => (s2.onchange = async () => { try { await post('setgrade', { id: s2.dataset.grade, grade: s2.value }); toast('Đã đổi khối được làm bài'); dash(); } catch (e) { alert(e.message); } }));
+  document.getElementById('usersbtn').onclick = usersView;
 }
 
 function card(e) {
   const open = e.status === 'open';
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div>
       <h3 style="margin:0 0 4px;color:var(--g900)">${esc(e.title)}</h3>
-      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span></div></div></div>
+      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span><span class="tag">${e.grade ? 'Lớp ' + e.grade : 'Mọi khối'}</span></div></div></div>
     <div class="actions">
       ${open ? `<button class="btn sm warn" data-act="lock" data-id="${esc(e.id)}">Khóa bài</button><button class="btn sm ghost" data-act="pin" data-id="${esc(e.id)}">Đưa lên đầu</button>`
         : `<button class="btn sm" data-act="open" data-id="${esc(e.id)}">Mở bài &amp; đưa lên đầu</button>`}
+      <select style="width:auto" class="btn sm ghost" data-grade="${esc(e.id)}" title="Khối được làm bài"><option value="" ${!e.grade ? 'selected' : ''}>Mọi khối</option>${[10, 11, 12].map((g) => `<option value="${g}" ${e.grade === g ? 'selected' : ''}>Chỉ lớp ${g}</option>`).join('')}</select>
       <a class="btn sm ghost" href="/exam.html?id=${encodeURIComponent(e.id)}&preview=1" target="_blank" rel="noopener">Xem thử</a>
       <button class="btn sm ghost" data-act="results" data-id="${esc(e.id)}">Kết quả</button>
       <button class="btn sm ghost" data-act="excel" data-id="${esc(e.id)}">Tải Excel</button>
@@ -90,6 +93,19 @@ async function resultsView(id) {
     ${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${esc(r.className)}</td><td>${esc(r.school)}</td><td>${esc(r.province)}</td><td>${r.attempt}</td><td><b>${num(r.score)}</b></td><td>${new Date(r.submittedAt).toLocaleString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }).replace(',', '')}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Chưa có bài nộp.</td></tr>'}
     </tbody></table></div></div>`;
   document.getElementById('x').onclick = (ev) => act('excel', id, ev.target);
+  panel.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function usersView() {
+  const panel = document.getElementById('panel'); panel.innerHTML = '<div class="card empty">Đang tải tài khoản…</div>';
+  const { users } = await A('users');
+  panel.innerHTML = `<div class="card"><h2>Tài khoản học sinh (${users.length})</h2>
+    <button class="btn sm" id="ux">Tải Excel tài khoản</button>
+    <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
+    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td><button class="btn sm warn" data-du="${esc(u.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Chưa có tài khoản.</td></tr>'}
+    </tbody></table></div></div>`;
+  document.getElementById('ux').onclick = async (ev) => { ev.target.disabled = true; try { const r = await A('exportusers'); download(await r.blob(), 'tai-khoan-hoc-sinh.xlsx'); } catch (e) { alert(e.message); } ev.target.disabled = false; };
+  panel.querySelectorAll('[data-du]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa tài khoản ' + b.dataset.du + '? Bài đã nộp vẫn giữ.')) return; await post('deleteuser', { username: b.dataset.du }); usersView(); }));
   panel.scrollIntoView({ behavior: 'smooth' });
 }
 

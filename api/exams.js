@@ -2,6 +2,7 @@ import { getStore } from '../lib/store.js';
 import { publicExam } from '../lib/validate.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, wrap } from '../lib/http.js';
+import { currentUser } from '../lib/user.js';
 import { effStatus, statusMessage } from '../lib/schedule.js';
 
 // Mở trước (ưu tiên mới nhất lên đầu), khóa sau.
@@ -17,17 +18,26 @@ export default wrap(async (req, res) => {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
   const store = await getStore();
   const id = req.query?.id;
+  const user = await currentUser(req, store);
   if (!id) {
-    const list = sortExams((await store.listExams()).map((e) => ({
+    const all = await store.listExams();
+    // Đề có khối chỉ hiện với học sinh đúng khối; chưa đăng nhập thì chưa thấy.
+    const vis = all.filter((e) => !e.grade || (user && user.grade === e.grade));
+    const hidden = all.length - vis.length;
+    const list = sortExams(vis.map((e) => ({
       id: e.id, title: e.title, description: e.description, status: effStatus(e),
       questionCount: e.questionCount, maxScore: e.maxScore, pinnedAt: e.pinnedAt, createdAt: e.createdAt,
-      openAt: e.openAt, closeAt: e.closeAt,
+      openAt: e.openAt, closeAt: e.closeAt, grade: e.grade || null,
     })));
-    return send(res, 200, { exams: list });
+    return send(res, 200, { exams: list, needLogin: !user && hidden > 0 });
   }
   const row = await store.getExam(String(id));
   if (!row) return send(res, 404, { error: 'Không tìm thấy bài kiểm tra.' });
   const admin = isAdmin(req);
+  if (row.exam.grade && !admin) {
+    if (!user) return send(res, 401, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}. Em đăng nhập (hoặc đăng ký tài khoản) ở trang chủ nhé.`, needLogin: true });
+    if (user.grade !== row.exam.grade) return send(res, 403, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}.` });
+  }
   const st = effStatus(row);
   if (st !== 'open' && !admin) return send(res, 403, { error: statusMessage(st, row), locked: true });
   send(res, 200, { exam: publicExam(row.exam), status: st, preview: st !== 'open' });

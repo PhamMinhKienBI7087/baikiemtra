@@ -3,6 +3,7 @@ import { getStore } from '../lib/store.js';
 import { cleanAnswers, grade, reveal } from '../lib/grade.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, body, clientIp, wrap } from '../lib/http.js';
+import { currentUser } from '../lib/user.js';
 import { effStatus, statusMessage, SUBMIT_GRACE_MS } from '../lib/schedule.js';
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -20,11 +21,18 @@ export default wrap(async (req, res) => {
   if (st !== 'open' && !admin) return send(res, 403, { error: statusMessage(st, row) + ' Không nhận bài nộp.', locked: true });
   if (st !== 'open' && !preview) return send(res, 403, { error: 'Đề chưa mở hoặc đã đóng: chỉ chạy thử được.' });
 
-  const student = {
-    name: clean(b.student?.name, 80), className: clean(b.student?.className, 30),
-    school: clean(b.student?.school, 100), province: clean(b.student?.province, 60),
-  };
-  if (!preview) {
+  const user = await currentUser(req, store);
+  if (row.exam.grade && !preview) {
+    if (!user) return send(res, 401, { error: 'Em cần đăng nhập để nộp bài.', needLogin: true });
+    if (user.grade !== row.exam.grade) return send(res, 403, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}.` });
+  }
+  const student = user
+    ? { name: user.name, className: 'Lớp ' + user.grade, school: user.school, province: user.province }
+    : {
+      name: clean(b.student?.name, 80), className: clean(b.student?.className, 30),
+      school: clean(b.student?.school, 100), province: clean(b.student?.province, 60),
+    };
+  if (!preview && !user) {
     if (student.name.length < 2) return send(res, 400, { error: 'Vui lòng nhập họ và tên.' });
     if (!student.className) return send(res, 400, { error: 'Vui lòng nhập lớp.' });
     if (student.school.length < 2) return send(res, 400, { error: 'Vui lòng nhập trường.' });
@@ -42,7 +50,7 @@ export default wrap(async (req, res) => {
   // Nhiều học sinh cùng một trường có thể dùng chung IP, nên giới hạn khá rộng.
   if ((await store.countRecentByIp(ipHash, 10)) >= 150) return send(res, 429, { error: 'Quá nhiều lượt nộp từ mạng này, vui lòng thử lại sau ít phút.' });
 
-  const key = [student.name, student.className, student.school, student.province].map((s) => s.toLowerCase()).join('|');
+  const key = user ? 'u:' + user.username : [student.name, student.className, student.school, student.province].map((s) => s.toLowerCase()).join('|');
   const prev = await store.countAttempts(exam.id, key);
   if (exam.maxAttempts > 0 && prev >= exam.maxAttempts) return send(res, 403, { error: `Em đã dùng hết ${exam.maxAttempts} lượt làm bài.` });
 

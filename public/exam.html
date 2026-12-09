@@ -22,7 +22,7 @@ const token = store.sget('bkt_admin') || '';
 const wantPreview = qs.get('preview') === '1' && !!token;
 const app = document.getElementById('app');
 const bar = document.getElementById('bar');
-let exam, isPreview = false, answers = [], info = {}, doing = false;
+let exam, isPreview = false, answers = [], info = {}, doing = false, me = null;
 
 const PARTS = {
   mcq: ['Trắc nghiệm nhiều phương án lựa chọn', 'Mỗi câu chỉ chọn <b>một</b> đáp án đúng nhất.'],
@@ -177,6 +177,17 @@ function renderResult(res) {
 
 /* ---------- Mở đầu ---------- */
 function renderIntro() {
+  if (me) {
+    info = { name: me.name, className: 'Lớp ' + me.grade, school: me.school, province: me.province };
+    app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b>. Bài nộp được chấm nhưng không lưu.</div>' : ''}
+      <div class="card"><h2>${esc(exam.title)}</h2>
+        ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}
+        <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span><span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
+        <div class="note">Em đang làm bài với tài khoản <b>${esc(me.name)}</b> (lớp ${me.grade}, ${esc(me.school)}). Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.</div>
+        <div class="submit-bar"><button class="btn big" id="go">Bắt đầu làm bài →</button></div></div>`;
+    document.getElementById('go').onclick = () => { renderExam(); window.scrollTo({ top: 0 }); };
+    return;
+  }
   const saved = JSON.parse(store.get('bkt:info') || '{}');
   app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b> (đề đang khóa hoặc có tham số xem thử). Bài nộp được chấm nhưng không lưu.</div>' : ''}
     <div class="card"><h2>${esc(exam.title)}</h2>
@@ -206,6 +217,7 @@ function renderIntro() {
 
 /* ---------- Khởi động ---------- */
 try {
+  if (store.get('bkt_user')) { try { me = (await api('/api/auth?action=me')).user; } catch { store.del('bkt_user'); } }
   const r = await api('/api/exams?id=' + encodeURIComponent(examId), {}, token);
   exam = r.exam; isPreview = !!r.preview || wantPreview;
   document.title = exam.title + ' · Sinh học · Thầy Phạm Minh Kiên';
@@ -224,7 +236,7 @@ try {
   renderIntro();
   window.addEventListener('beforeunload', (e) => { if (doing && answeredCount() > 0) { e.preventDefault(); e.returnValue = ''; } });
 } catch (e) {
-  app.innerHTML = `<div class="card empty"><h2>${e.data?.locked ? 'Bài kiểm tra đang khóa' : 'Không mở được bài'}</h2><p>${esc(e.message)}</p><a class="btn" href="/">Về danh sách bài</a></div>`;
+  app.innerHTML = `<div class="card empty"><h2>${e.data?.locked ? 'Bài kiểm tra đang khóa' : e.data?.needLogin ? 'Em cần đăng nhập' : 'Không mở được bài'}</h2><p>${esc(e.message)}</p><a class="btn" href="/">Về danh sách bài</a></div>`;
 }
 </script>
 </body>
