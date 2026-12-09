@@ -149,6 +149,12 @@ export default wrap(async (req, res) => {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       await store.setStatus(id, b.status === 'open' ? 'open' : 'locked');
       return send(res, 200, { ok: true });
+    case 'setduration': {
+      if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
+      const m = Math.round(Number(b.minutes));
+      await store.setDuration(id, Number.isFinite(m) && m >= 1 && m <= 300 ? m : 0);
+      return send(res, 200, { ok: true });
+    }
     case 'setgrade': {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       const g = Number(b.grade);

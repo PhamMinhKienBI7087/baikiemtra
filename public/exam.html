@@ -22,7 +22,33 @@ const token = store.sget('bkt_admin') || '';
 const wantPreview = qs.get('preview') === '1' && !!token;
 const app = document.getElementById('app');
 const bar = document.getElementById('bar');
-let exam, isPreview = false, answers = [], info = {}, doing = false, me = null;
+let exam, isPreview = false, answers = [], info = {}, doing = false, me = null, deadline = 0, tick = null;
+const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+function stopTimer() { if (tick) clearInterval(tick); tick = null; document.getElementById('timer')?.remove(); }
+function startTimer() {
+  stopTimer();
+  const el = document.createElement('div'); el.id = 'timer';
+  el.style.cssText = 'position:fixed;top:12px;right:12px;z-index:50;background:#14532d;color:#fff;font-weight:700;font-size:18px;padding:8px 14px;border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.25);font-variant-numeric:tabular-nums';
+  document.body.appendChild(el);
+  const upd = () => {
+    const left = deadline - Date.now();
+    el.textContent = '⏱ ' + mmss(left);
+    el.style.background = left <= 300000 ? '#b91c1c' : '#14532d';
+    if (left <= 0) { stopTimer(); const m = document.getElementById('submsg'); if (m) m.textContent = 'Hết giờ, hệ thống đang nộp bài của em…'; submit(true); }
+  };
+  upd(); tick = setInterval(upd, 500);
+}
+async function beginExam() {
+  deadline = 0;
+  if (exam.durationMin) {
+    try {
+      const r = await api('/api/start', { method: 'POST', body: { examId: exam.id, student: info, preview: isPreview } }, token);
+      deadline = Date.now() + (exam.durationMin * 60000 - (r.now - r.startedAt));
+    } catch (e) { alert(e.message); return; }
+  }
+  renderExam(); window.scrollTo({ top: 0 });
+  if (deadline) startTimer();
+}
 
 const PARTS = {
   mcq: ['Trắc nghiệm nhiều phương án lựa chọn', 'Mỗi câu chỉ chọn <b>một</b> đáp án đúng nhất.'],
@@ -108,17 +134,17 @@ function renderExam() {
   document.getElementById('submit').addEventListener('click', submit);
 }
 
-async function submit() {
+async function submit(force) {
   const btn = document.getElementById('submit'), msg = document.getElementById('submsg');
   msg.textContent = '';
   const open = exam.questions.map((q, i) => (isAnswered(q, answers[i]) ? -1 : i)).filter((i) => i >= 0);
-  if (open.length && !confirm(`Em còn ${open.length} câu chưa làm xong (câu ${open.slice(0, 8).map((i) => i + 1).join(', ')}${open.length > 8 ? '…' : ''}). Vẫn nộp bài?`)) {
+  if (force !== true && open.length && !confirm(`Em còn ${open.length} câu chưa làm xong (câu ${open.slice(0, 8).map((i) => i + 1).join(', ')}${open.length > 8 ? '…' : ''}). Vẫn nộp bài?`)) {
     document.getElementById('q' + open[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
   }
   btn.disabled = true; btn.textContent = 'Đang nộp…';
   try {
     const res = await api('/api/submit', { method: 'POST', body: { examId: exam.id, student: info, answers, preview: isPreview } }, token);
-    doing = false; store.del('bkt:draft:' + exam.id);
+    doing = false; stopTimer(); store.del('bkt:draft:' + exam.id);
     renderResult(res);
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Nộp bài';
@@ -171,7 +197,7 @@ function renderResult(res) {
       <p>${res.saved ? 'Bài làm đã được ghi nhận. Em xem lời giải bên dưới nhé.' : 'Chế độ xem thử: bài này không được lưu.'}</p></div>
     ${rows}
     <div class="submit-bar"><a class="btn big" href="/">Về danh sách bài</a><button class="btn ghost big" id="again">Làm lại bài này</button></div>`;
-  document.getElementById('again').onclick = () => { answers = exam.questions.map(blank); renderExam(); window.scrollTo({ top: 0 }); };
+  document.getElementById('again').onclick = () => { answers = exam.questions.map(blank); beginExam(); };
   window.scrollTo({ top: 0 });
 }
 
@@ -182,18 +208,18 @@ function renderIntro() {
     app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b>. Bài nộp được chấm nhưng không lưu.</div>' : ''}
       <div class="card"><h2>${esc(exam.title)}</h2>
         ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}
-        <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span><span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
-        <div class="note">Em đang làm bài với tài khoản <b>${esc(me.name)}</b> (lớp ${me.grade}, ${esc(me.school)}). Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.</div>
+        <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span>${exam.durationMin ? `<span class="tag">⏱ ${exam.durationMin} phút</span>` : ''}<span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
+        <div class="note">Em đang làm bài với tài khoản <b>${esc(me.name)}</b> (lớp ${me.grade}, ${esc(me.school)}). Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.${exam.durationMin ? ` <b>Đồng hồ ${exam.durationMin} phút bắt đầu chạy ngay khi em bấm “Bắt đầu làm bài” và hết giờ bài sẽ tự nộp.</b>` : ''}</div>
         <div class="submit-bar"><button class="btn big" id="go">Bắt đầu làm bài →</button></div></div>`;
-    document.getElementById('go').onclick = () => { renderExam(); window.scrollTo({ top: 0 }); };
+    document.getElementById('go').onclick = beginExam;
     return;
   }
   const saved = JSON.parse(store.get('bkt:info') || '{}');
   app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b> (đề đang khóa hoặc có tham số xem thử). Bài nộp được chấm nhưng không lưu.</div>' : ''}
     <div class="card"><h2>${esc(exam.title)}</h2>
       ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}
-      <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span><span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
-      <div class="note">Em điền thông tin bên dưới rồi bấm <b>Bắt đầu làm bài</b>. Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.</div></div>
+      <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span>${exam.durationMin ? `<span class="tag">⏱ ${exam.durationMin} phút</span>` : ''}<span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
+      <div class="note">Em điền thông tin bên dưới rồi bấm <b>Bắt đầu làm bài</b>. Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.${exam.durationMin ? ` <b>Đồng hồ ${exam.durationMin} phút bắt đầu chạy ngay khi em bấm “Bắt đầu làm bài” và hết giờ bài sẽ tự nộp.</b>` : ''}</div></div>
     <form class="card" id="info" novalidate><h2>Thông tin của em</h2>
       <div class="grid2">
         <div><label class="f" for="name">Họ và tên *</label><input type="text" id="name" autocomplete="name" maxlength="80" value="${esc(saved.name)}"></div>
@@ -210,7 +236,7 @@ function renderIntro() {
       document.getElementById('ierr').textContent = 'Em điền đủ cả 4 thông tin nhé (họ tên, lớp, trường, tỉnh/thành phố).'; return;
     }
     store.set('bkt:info', JSON.stringify(info));
-    renderExam(); window.scrollTo({ top: 0 });
+    beginExam();
   });
   function v(id) { return document.getElementById(id).value.replace(/\s+/g, ' ').trim(); }
 }

@@ -40,6 +40,12 @@ export default wrap(async (req, res) => {
   }
 
   const exam = row.exam;
+  const key0 = user ? 'u:' + user.username : [student.name, student.className, student.school, student.province].map((s) => s.toLowerCase()).join('|');
+  if (exam.durationMin && !preview) {
+    const t0 = await store.getStart(exam.id, key0);
+    if (!t0) return send(res, 400, { error: 'Chưa bắt đầu tính giờ. Em tải lại trang rồi bấm "Bắt đầu làm bài".' });
+    if (Date.now() - t0 > exam.durationMin * 60000 + 90000) { await store.clearStart(exam.id, key0); return send(res, 403, { error: `Đã quá thời gian làm bài (${exam.durationMin} phút) nên không nhận bài nộp này.` }); }
+  }
   const answers = cleanAnswers(exam, b.answers);
   const g = grade(exam, answers);
   const out = reveal(exam, g);
@@ -58,5 +64,6 @@ export default wrap(async (req, res) => {
     examId: exam.id, key, ...student, attempt: prev + 1, score: g.score, maxScore: g.maxScore, answers,
     detail: g.items.map((i) => ({ isCorrect: i.isCorrect, earned: i.earned, max: i.max, parts: i.parts })), ipHash,
   });
+  if (exam.durationMin) await store.clearStart(exam.id, key0);
   send(res, 200, { ...out, saved: true, attempt: prev + 1 });
 });
