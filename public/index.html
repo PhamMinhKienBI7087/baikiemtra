@@ -43,7 +43,7 @@ function authView(mode = 'login', msg = '') {
     <div class="grid2">
       <div><label class="f" for="u">Tên đăng nhập *</label><input type="text" id="u" autocomplete="username" maxlength="40" autocapitalize="off" spellcheck="false"></div>
       <div><label class="f" for="p">Mật khẩu *</label><input type="text" id="p" autocomplete="${reg ? 'new-password' : 'current-password'}" maxlength="40" autocapitalize="off" spellcheck="false"></div>
-      ${reg ? `<div><label class="f" for="n">Họ và tên thật *</label><input type="text" id="n" autocomplete="name" maxlength="80"></div>
+      ${reg ? `<div><label class="f" for="n">Họ và tên thật *</label><input type="text" id="n" autocomplete="name" maxlength="80"><div class="note" style="margin-top:4px">Nhập đúng họ tên thật, tiếng Việt có dấu. Hệ thống tự viết hoa chữ cái đầu mỗi từ.</div></div>
       <div><label class="f" for="g">Khối lớp *</label><select id="g"><option value="">Chọn khối</option><option>10</option><option>11</option><option>12</option></select></div>
       <div><label class="f" for="s">Trường *</label><input type="text" id="s" maxlength="100"></div>
       <div><label class="f" for="pr">Tỉnh/Thành phố *</label><input type="text" id="pr" maxlength="60"></div>` : ''}

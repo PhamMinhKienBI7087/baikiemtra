@@ -20,11 +20,13 @@ export default wrap(async (req, res) => {
     const display = clean(b.username, 40);
     const username = display.toLowerCase();
     const pw = String(b.password ?? '');
-    const name = clean(b.name, 80), school = clean(b.school, 100), province = clean(b.province, 60);
+    const rawName = clean(b.name, 80), school = clean(b.school, 100), province = clean(b.province, 60);
     const grade = Number(b.grade);
     if (!/^[a-z0-9._@+-]{3,40}$/.test(username)) return send(res, 400, { error: 'Tên đăng nhập gồm 3–40 ký tự: chữ không dấu, số và . _ @ + -' });
     if (pw.length < 4 || pw.length > 40 || /[\u0000-\u001f\u007f]/.test(pw)) return send(res, 400, { error: 'Mật khẩu từ 4 đến 40 ký tự.' });
-    if (name.split(' ').length < 2 || name.length < 4) return send(res, 400, { error: 'Em nhập họ và tên thật đầy đủ nhé.' });
+    const nm = normalizeName(rawName);
+    if (nm.error) return send(res, 400, { error: nm.error });
+    const name = nm.name;
     if (![10, 11, 12].includes(grade)) return send(res, 400, { error: 'Em chọn khối lớp 10, 11 hoặc 12.' });
     if (school.length < 2) return send(res, 400, { error: 'Em nhập tên trường.' });
     if (province.length < 2) return send(res, 400, { error: 'Em nhập tỉnh/thành phố.' });
@@ -42,3 +44,16 @@ export default wrap(async (req, res) => {
   }
   return send(res, 404, { error: 'Không có thao tác này.' });
 });
+
+
+// Chuẩn hóa họ tên tiếng Việt: NFC, bỏ khoảng trắng thừa, viết hoa chữ cái đầu mỗi từ.
+export function normalizeName(raw) {
+  let t = String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!/^[\p{L}' .-]+$/u.test(t)) return { error: 'Họ tên chỉ gồm chữ cái tiếng Việt, không dùng số hay ký hiệu.' };
+  const words = t.split(' ').filter(Boolean);
+  if (words.length < 2 || words.length > 7 || words.some(w => w.replace(/[^\p{L}]/gu, '').length < 1)) return { error: 'Em nhập họ và tên thật đầy đủ nhé (ít nhất 2 từ).' };
+  if (!/[^\u0000-\u007f]/.test(t)) return { error: 'Em nhập họ tên thật bằng tiếng Việt CÓ DẤU nhé (ví dụ: Nguyễn Văn An).' };
+  if (!/^[\p{L} ]+$/u.test(t) || words.some(w => w.length > 12)) return { error: 'Họ tên chưa hợp lệ, em kiểm tra lại nhé.' };
+  const name = words.map(w => w.charAt(0).toLocaleUpperCase('vi') + w.slice(1).toLocaleLowerCase('vi')).join(' ');
+  return { name };
+}
