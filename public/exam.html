@@ -243,6 +243,7 @@ function renderIntro() {
 
 /* ---------- Khởi động ---------- */
 try {
+  if (qs.get('preview') === '1' && !token) throw Object.assign(new Error('Chế độ xem thử chỉ mở được khi thầy đã đăng nhập trang quản trị trong cùng trình duyệt. Thầy vào trang quản trị, đăng nhập rồi bấm “Xem thử” ở bài cần xem.'), { data: { needAdmin: true } });
   if (store.get('bkt_user')) { try { me = (await api('/api/auth?action=me')).user; } catch { store.del('bkt_user'); } }
   const r = await api('/api/exams?id=' + encodeURIComponent(examId), {}, token);
   exam = r.exam; isPreview = !!r.preview || wantPreview;
@@ -262,7 +263,7 @@ try {
   renderIntro();
   window.addEventListener('beforeunload', (e) => { if (doing && answeredCount() > 0) { e.preventDefault(); e.returnValue = ''; } });
 } catch (e) {
-  app.innerHTML = `<div class="card empty"><h2>${e.data?.locked ? 'Bài kiểm tra đang khóa' : e.data?.needLogin ? 'Em cần đăng nhập' : 'Không mở được bài'}</h2><p>${esc(e.message)}</p><a class="btn" href="/">Về danh sách bài</a></div>`;
+  app.innerHTML = `<div class="card empty"><h2>${e.data?.locked ? 'Bài kiểm tra đang khóa' : e.data?.needAdmin ? 'Cần đăng nhập quản trị' : e.data?.needLogin ? 'Em cần đăng nhập' : 'Không mở được bài'}</h2><p>${esc(e.message)}</p><a class="btn" href="${e.data?.needAdmin ? '/admin.html' : '/'}">${e.data?.needAdmin ? 'Vào trang quản trị' : 'Về danh sách bài'}</a></div>`;
 }
 </script>
 </body>
