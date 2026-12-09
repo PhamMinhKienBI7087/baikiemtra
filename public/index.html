@@ -12,7 +12,7 @@
 <main><div class="wrap">
   <h2>Danh sách bài kiểm tra</h2>
   <p class="lead">Chọn một bài đang mở để làm. Sau khi nộp, em xem được điểm, đáp án đúng và lời giải ngay.</p>
-  <div id="auth"></div>
+  <div id="auth" style="margin-bottom:16px"></div>
   <div id="list"><div class="empty">Đang tải…</div></div>
 </div></main>
 <div id="foot"></div>
@@ -32,7 +32,7 @@ async function loadMe() {
 function authView(mode = 'login', msg = '') {
   if (me) {
     authBox.innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><b>${esc(me.name)}</b> · Lớp ${me.grade} · ${esc(me.school)}<br><span class="note">Tài khoản: ${esc(me.username)}</span></div>
+      <div><b>${esc(me.name)}</b> · Lớp ${me.grade} · ${esc(me.school)}<br><small style="color:var(--muted,#4b5f52)">Tài khoản: ${esc(me.username)}</small></div>
       <button class="btn sm ghost" id="logout">Đăng xuất</button></div>`;
     document.getElementById('logout').onclick = async () => { store.del('bkt_user'); me = null; authView(); await loadList(); };
     return;
