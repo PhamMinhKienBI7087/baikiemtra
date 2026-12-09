@@ -20,6 +20,8 @@ import { header, footer, api, esc, num, fmt } from '/assets/common.js';
 document.getElementById('head').innerHTML = header();
 document.getElementById('foot').innerHTML = footer();
 const list = document.getElementById('list');
+const when = (iso) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+const label = (e) => e.status === 'scheduled' ? `Mở lúc ${when(e.openAt)}` : e.status === 'closed' ? 'Đã đóng' : 'Đã khóa';
 try {
   const { exams } = await api('/api/exams');
   if (!exams.length) list.innerHTML = '<div class="card empty">Chưa có bài kiểm tra nào. Em quay lại sau nhé.</div>';
@@ -36,10 +38,11 @@ try {
             ${isNew ? '<span class="tag new">Đang ưu tiên</span>' : ''}
             <span class="tag">${e.questionCount} câu</span>
             <span class="tag">Tổng ${num(e.maxScore)} điểm</span>
-            ${open ? '' : '<span class="tag locked">Đã khóa</span>'}
+            ${e.status === 'open' && e.closeAt ? `<span class="tag">Đóng lúc ${when(e.closeAt)}</span>` : ''}
+            ${open ? '' : `<span class="tag locked">${label(e)}</span>`}
           </div>
         </div>
-        ${open ? `<a class="btn big" href="/exam.html?id=${encodeURIComponent(e.id)}">Làm bài →</a>` : '<button class="btn big" disabled>Đã khóa</button>'}
+        ${open ? `<a class="btn big" href="/exam.html?id=${encodeURIComponent(e.id)}">Làm bài →</a>` : `<button class="btn big" disabled>${label(e)}</button>`}
       </div>`;
     }).join('');
   }

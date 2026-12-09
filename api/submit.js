@@ -3,6 +3,7 @@ import { getStore } from '../lib/store.js';
 import { cleanAnswers, grade, reveal } from '../lib/grade.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, body, clientIp, wrap } from '../lib/http.js';
+import { effStatus, statusMessage, SUBMIT_GRACE_MS } from '../lib/schedule.js';
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -15,8 +16,9 @@ export default wrap(async (req, res) => {
 
   const admin = isAdmin(req);
   const preview = admin && b.preview === true;       // thầy chạy thử: chấm nhưng không lưu
-  if (row.status !== 'open' && !admin) return send(res, 403, { error: 'Bài kiểm tra đã khóa, không nhận bài nộp nữa.', locked: true });
-  if (row.status !== 'open' && !preview) return send(res, 403, { error: 'Đề đang khóa: chỉ chạy thử được.' });
+  const st = effStatus(row, Date.now(), SUBMIT_GRACE_MS);
+  if (st !== 'open' && !admin) return send(res, 403, { error: statusMessage(st, row) + ' Không nhận bài nộp.', locked: true });
+  if (st !== 'open' && !preview) return send(res, 403, { error: 'Đề chưa mở hoặc đã đóng: chỉ chạy thử được.' });
 
   const student = {
     name: clean(b.student?.name, 80), className: clean(b.student?.className, 30),
