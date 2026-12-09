@@ -46,9 +46,9 @@ export const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} },
-  sget(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
-  sset(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
-  sdel(k) { try { sessionStorage.removeItem(k); } catch {} },
+  sget(k) { try { return sessionStorage.getItem(k) || (k === 'bkt_admin' ? localStorage.getItem(k) : null); } catch { return null; } },
+  sset(k, v) { try { sessionStorage.setItem(k, v); } catch {} if (k === 'bkt_admin') { try { localStorage.setItem(k, v); } catch {} } },
+  sdel(k) { try { sessionStorage.removeItem(k); } catch {} if (k === 'bkt_admin') { try { localStorage.removeItem(k); } catch {} } },
 };
 
 export const num = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
