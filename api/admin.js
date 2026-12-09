@@ -149,6 +149,12 @@ export default wrap(async (req, res) => {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       await store.setStatus(id, b.status === 'open' ? 'open' : 'locked');
       return send(res, 200, { ok: true });
+    case 'setdesc': {
+      if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
+      const t = String(b.description || '').trim();
+      if (t.length > 1000) return send(res, 400, { error: 'Mô tả tối đa 1000 ký tự.' });
+      await store.setDescription(id, t); return send(res, 200, { ok: true });
+    }
     case 'setduration': {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       const m = Math.round(Number(b.minutes));
