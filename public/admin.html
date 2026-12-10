@@ -24,18 +24,20 @@ const post = (action, body) => A(action, { method: 'POST', body });
 
 function loginView(msg = '') {
   app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập quản trị</h2>
-    <p class="lead">Chỉ thầy Phạm Minh Kiên dùng trang này.</p>
-    <label class="f" for="pw">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
+    <p class="lead">Trang dành cho quản trị viên.</p>
+    <label class="f" for="un">Tên đăng nhập admin phụ <small>(admin chính để trống)</small></label><input type="text" id="un" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label class="f" for="pw" style="margin-top:10px">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
     <p class="err">${esc(msg)}</p><div class="submit-bar"><button class="btn" type="submit">Đăng nhập</button></div></form>`;
   document.getElementById('lg').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value } });
+    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value, username: document.getElementById('un').value.trim() } });
       token = r.token; store.sset('bkt_admin', token); dash(); }
     catch (er) { loginView(er.message); }
   };
 }
 
-let classes = [], allExams = [], allUsers = [];
+let classes = [], allExams = [], allUsers = [], meInfo = { role: 'main', name: '' }, page = 'main';
+const isMain = () => meInfo.role === 'main';
 let view = { grade: -1, cls: '', sec: 'exams' };
 const isPend = (u) => u.status === 'pending';
 try { const v0 = JSON.parse(store.get('bkt_adm_view2') || 'null'); if (v0 && [-1, 10, 11, 12].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || ''), sec: ['users', 'pending'].includes(v0.sec) ? v0.sec : 'exams' }; } catch {}
@@ -47,11 +49,12 @@ const gname = () => (view.grade < 0 ? 'Tất cả' : 'Lớp ' + view.grade) + (v
 
 async function loadAll() {
   const [r, u] = await Promise.all([A('list'), A('users')]);
-  allExams = r.exams; classes = r.classes || []; allUsers = u.users;
+  allExams = r.exams; classes = r.classes || []; allUsers = u.users; meInfo = r.me || meInfo;
 }
 
 async function dash(refetch = true) {
   if (refetch) { try { await loadAll(); } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; } }
+  if (page === 'admins' && isMain()) return adminsView();
   if (view.grade > 0 && view.cls && view.cls !== '*' && !classes.some((c) => c.code === view.cls && c.grade === view.grade)) view.cls = '';
   const tabs = [-1, 10, 11, 12].map((g) => {
     const ne = allExams.filter((e) => g < 0 || e.grade === g).length, nu = allUsers.filter((u) => !isPend(u) && (g < 0 || u.grade === g)).length, np = allUsers.filter((u) => isPend(u) && (g < 0 || u.grade === g)).length;
@@ -69,18 +72,20 @@ async function dash(refetch = true) {
         ${gc.map((c) => `<option value="${esc(c.code)}" ${view.cls === c.code ? 'selected' : ''}>${esc(c.code)} (${view.sec === 'pending' ? n(inP, (u) => u.classCode === c.code) + ' chờ duyệt' : users ? n(inU, (u) => u.classCode === c.code) + ' học sinh' : n(inE, (e) => e.classCode === c.code) + ' đề'})</option>`).join('')}
       </select>
       <button class="btn sm ghost" id="addcls">+ Thêm mã lớp</button>
-      ${view.cls && view.cls !== '*' ? '<button class="btn sm warn" id="delcls">Xóa mã lớp này</button>' : ''}
+      ${view.cls && view.cls !== '*' && isMain() ? '<button class="btn sm warn" id="delcls">Xóa mã lớp này</button>' : ''}
       ${gc.length ? '' : '<span class="note" style="margin:0">Khối này chưa có mã lớp, học sinh đăng ký không cần nhập mã.</span>'}</div></div>` : '';
   const cE = allExams.filter(inView).length, cU = allUsers.filter((u) => userIn(u) && !isPend(u)).length, cP = allUsers.filter((u) => userIn(u) && isPend(u)).length;
   const secBtn = (k, label, c) => `<button class="btn ${view.sec === k ? '' : 'ghost'}" data-sec="${k}">${label} (${c})</button>`;
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Quản trị</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="add">+ Thêm đề${view.grade > 0 ? ' vào ' + esc(gname()) : ''}</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="add">+ Thêm đề${view.grade > 0 ? ' vào ' + esc(gname()) : ''}</button>${isMain() ? '<button class="btn ghost" id="adm">Admin phụ &amp; lịch sử</button>' : ''}<button class="btn ghost" id="out">Đăng xuất</button></div></div>
+    <p class="lead" style="margin:6px 0 0">Đang đăng nhập: <b>${isMain() ? 'Admin chính' : 'Admin phụ · ' + esc(meInfo.name)}</b>${isMain() ? '' : ' (xem, thêm đề, sửa và duyệt được; không xóa được dữ liệu)'}</p>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${tabs}</div>${bar}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">${secBtn('exams', 'Bài kiểm tra', cE)}${secBtn('pending', 'Chờ duyệt', cP)}${secBtn('users', 'Học sinh đã duyệt', cU)}</div>
     <p class="lead" style="margin:0 0 8px">Đang xem: <b>${esc(gname())}</b>.</p>
     <div id="sec"></div><div id="panel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
   document.getElementById('add').onclick = addView;
+  const am = document.getElementById('adm'); if (am) am.onclick = () => { page = 'admins'; dash(false); };
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { view.grade = Number(b.dataset.tab); view.cls = ''; saveView(); dash(false); }));
   app.querySelectorAll('[data-sec]').forEach((b) => (b.onclick = () => { view.sec = b.dataset.sec; saveView(); dash(false); }));
   const cs = document.getElementById('clsel'); if (cs) cs.onchange = () => { view.cls = cs.value; saveView(); dash(false); };
@@ -112,8 +117,8 @@ function card(e) {
       <button class="btn sm ghost" data-act="results" data-id="${esc(e.id)}">Kết quả</button>
       <button class="btn sm ghost" data-act="excel" data-id="${esc(e.id)}">Tải Excel</button>
       <button class="btn sm ghost" data-act="json" data-id="${esc(e.id)}">Tải JSON đề</button>
-      <button class="btn sm warn" data-act="clear" data-id="${esc(e.id)}">Xóa bài nộp</button>
-      <button class="btn sm warn" data-act="del" data-id="${esc(e.id)}">Xóa đề</button></div></div>`;
+      ${isMain() ? `<button class="btn sm warn" data-act="clear" data-id="${esc(e.id)}">Xóa bài nộp</button>
+      <button class="btn sm warn" data-act="del" data-id="${esc(e.id)}">Xóa đề</button>` : ''}</div></div>`;
 }
 
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -154,7 +159,7 @@ async function usersView(refetch = false) {
   panel.innerHTML = `<div class="card"><h2>${pend ? 'Chờ duyệt' : 'Học sinh đã duyệt'}: ${esc(gname())} (${users.length})</h2>
     <button class="btn sm ghost" id="ur">Làm mới</button> ${pend ? `<button class="btn sm" id="ua" ${users.length ? '' : 'disabled'}>✔ Duyệt tất cả (${users.length}) trong mục này</button>` : '<button class="btn sm" id="ux">Tải Excel danh sách này</button>'}
     <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Mã lớp</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
-    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap">${pend ? `<button class="btn sm" data-ap="${esc(u.username)}">✔ Duyệt</button> ` : ''}<button class="btn sm ghost" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> <button class="btn sm warn" data-du="${esc(u.username)}">${pend ? 'Từ chối' : 'Xóa'}</button></td></tr>`).join('') || `<tr><td colspan="9" class="empty">${pend ? 'Không có học sinh nào đang chờ duyệt ở mục này.' : 'Chưa có học sinh ở mục này.'}</td></tr>`}
+    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap">${pend ? `<button class="btn sm" data-ap="${esc(u.username)}">✔ Duyệt</button> ` : ''}<button class="btn sm ghost" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> ${isMain() ? `<button class="btn sm warn" data-du="${esc(u.username)}">${pend ? 'Từ chối' : 'Xóa'}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="9" class="empty">${pend ? 'Không có học sinh nào đang chờ duyệt ở mục này.' : 'Chưa có học sinh ở mục này.'}</td></tr>`}
     </tbody></table></div></div>`;
   document.getElementById('ur').onclick = async (ev) => { ev.target.disabled = true; await usersView(true); };
   const ua = document.getElementById('ua'); if (ua) ua.onclick = async () => { if (!confirm(`Duyệt ${users.length} học sinh đang chờ ở mục ${gname()}?`)) return; ua.disabled = true; try { const r2 = await post('approveall', { grade: view.grade < 0 ? 0 : view.grade, cls: view.cls }); toast('Đã duyệt ' + r2.approved + ' học sinh'); } catch (e) { alert(e.message); } await usersView(true); dash(false); };
@@ -164,6 +169,40 @@ async function usersView(refetch = false) {
   panel.querySelectorAll('[data-ru]').forEach((b) => (b.onclick = async () => { const n = prompt('Sửa họ tên cho tài khoản ' + b.dataset.ru + ':', b.dataset.nm); if (n === null || !n.trim()) return; try { await post('renameuser', { username: b.dataset.ru, name: n }); } catch (e) { alert(e.message); } re(); }));
   panel.querySelectorAll('[data-uc]').forEach((b) => (b.onclick = async () => { const c = prompt('Mã lớp cho tài khoản ' + b.dataset.uc + ' (để trống = bỏ mã lớp):', b.dataset.cv); if (c === null) return; try { await post('setuserclass', { username: b.dataset.uc, code: c }); } catch (e) { alert(e.message); } await re(); dash(false); }));
   panel.querySelectorAll('[data-du]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa tài khoản ' + b.dataset.du + '? Bài đã nộp vẫn giữ.')) return; await post('deleteuser', { username: b.dataset.du }); await re(); dash(false); }));
+}
+
+const fmtT = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }).replace(',', '');
+let logFilter = '';
+async function adminsView() {
+  app.innerHTML = '<div class="card empty">Đang tải…</div>';
+  let admins, log;
+  try { admins = (await A('listadmins')).admins; log = (await A('log')).log; } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => { page = 'main'; dash(false); }; return; }
+  const shown = log.filter((l) => !logFilter || l.admin === logFilter);
+  app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Admin phụ &amp; lịch sử hoạt động</h2><button class="btn ghost" id="bk">← Quay lại quản trị</button></div>
+    <p class="lead" style="margin-top:6px">Admin phụ xem, thêm đề, sửa, duyệt học sinh được; <b>không xóa được dữ liệu, không tạo hay xem được admin khác, không xem được lịch sử này</b>. Chỉ admin chính (thầy) mới thấy trang này.</p>
+    <div class="card"><h3 style="margin-top:0">Tạo admin phụ</h3>
+      <div class="grid2"><div><label class="f" for="na">Tên đăng nhập *</label><input type="text" id="na" autocapitalize="off" spellcheck="false" placeholder="vd: admin2" maxlength="30"></div>
+      <div><label class="f" for="nn">Tên người dùng (để thầy dễ nhớ)</label><input type="text" id="nn" maxlength="60" placeholder="vd: Cô Lan"></div>
+      <div><label class="f" for="np">Mật khẩu * (6–60 ký tự)</label><input id="np" type="text" autocapitalize="off" spellcheck="false" maxlength="60"></div></div>
+      <p class="err" id="aerr2"></p><button class="btn" id="mk">Tạo admin phụ</button>
+      <p class="note" style="margin-top:8px">Người đó đăng nhập ở trang quản trị: điền <b>tên đăng nhập này</b> và mật khẩu. Mật khẩu được mã hóa một chiều, thầy không xem lại được, quên thì đặt mật khẩu mới.</p></div>
+    <div class="card"><h3 style="margin-top:0">Danh sách admin phụ (${admins.length})</h3><div class="scroll"><table class="res"><thead><tr><th>Tên đăng nhập</th><th>Tên</th><th>Trạng thái</th><th>Tạo lúc</th><th></th></tr></thead><tbody>
+      ${admins.map((x) => `<tr><td>${esc(x.username)}</td><td>${esc(x.displayName)}</td><td>${x.disabled ? '<b style="color:#b91c1c">Đã khóa</b>' : 'Đang hoạt động'}</td><td>${fmtT(x.createdAt)}</td><td style="white-space:nowrap"><button class="btn sm" data-pw="${esc(x.username)}">Đổi mật khẩu</button> <button class="btn sm ghost" data-tg="${esc(x.username)}" data-dis="${x.disabled ? 0 : 1}">${x.disabled ? 'Mở khóa' : 'Khóa'}</button> <button class="btn sm warn" data-rm="${esc(x.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Chưa có admin phụ nào.</td></tr>'}
+      </tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0">Lịch sử hoạt động (${shown.length})</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><b>Lọc theo admin:</b>
+        <select id="lf" style="width:auto"><option value="">Tất cả admin phụ</option>${admins.map((x) => `<option value="${esc(x.username)}" ${logFilter === x.username ? 'selected' : ''}>${esc(x.username)}</option>`).join('')}</select>
+        <button class="btn sm ghost" id="lr">Làm mới</button></div>
+      <div class="scroll"><table class="res"><thead><tr><th>Thời gian</th><th>Admin</th><th>Việc đã làm</th><th>Kết quả</th></tr></thead><tbody>
+      ${shown.map((l) => `<tr><td style="white-space:nowrap">${fmtT(l.at)}</td><td>${esc(l.admin)}</td><td>${esc(l.detail)}</td><td>${l.ok ? '<span style="color:#166534">✔ Thành công</span>' : '<span style="color:#b91c1c">✖ Lỗi/bị chặn</span>' + (l.err ? '<br><small>' + esc(l.err) + '</small>' : '')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Chưa có hoạt động nào.</td></tr>'}
+      </tbody></table></div></div>`;
+  document.getElementById('bk').onclick = () => { page = 'main'; dash(false); };
+  document.getElementById('lr').onclick = adminsView;
+  document.getElementById('lf').onchange = (e) => { logFilter = e.target.value; adminsView(); };
+  document.getElementById('mk').onclick = async () => { try { await post('createadmin', { username: document.getElementById('na').value, displayName: document.getElementById('nn').value, password: document.getElementById('np').value }); toast('Đã tạo admin phụ'); adminsView(); } catch (e) { document.getElementById('aerr2').textContent = e.message; } };
+  app.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = async () => { const n = prompt('Mật khẩu mới cho ' + b.dataset.pw + ' (6–60 ký tự):'); if (!n) return; try { await post('setadminpw', { username: b.dataset.pw, password: n }); toast('Đã đổi mật khẩu'); } catch (e) { alert(e.message); } }));
+  app.querySelectorAll('[data-tg]').forEach((b) => (b.onclick = async () => { await post('toggleadmin', { username: b.dataset.tg, disabled: b.dataset.dis === '1' }); adminsView(); }));
+  app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa admin phụ ' + b.dataset.rm + '? Lịch sử hoạt động vẫn giữ.')) return; await post('deleteadmin', { username: b.dataset.rm }); adminsView(); }));
 }
 
 function addView() {

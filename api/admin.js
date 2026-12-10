@@ -1,12 +1,51 @@
 import ExcelJS from 'exceljs';
 import { getStore } from '../lib/store.js';
 import { validateExam } from '../lib/validate.js';
-import { checkPassword, makeToken, isAdmin } from '../lib/auth.js';
-import { send, body, wrap } from '../lib/http.js';
+import { checkPassword, makeToken, adminOf, hashPw, checkHash } from '../lib/auth.js';
+import { send as rawSend, body, wrap } from '../lib/http.js';
 import { sortExams } from './exams.js';
 import { decryptPw, normClass, validClass } from '../lib/user.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Ghi lịch sử hoạt động của admin phụ: ghi trước khi trả lời để không bị mất khi hàm tắt.
+async function flushLog(res, ok, err) {
+  const c = res.__log; if (!c) return; res.__log = null;
+  try { await c.store.addLog({ admin: c.admin, action: c.action, detail: c.detail, ok, err: err || '' }); } catch {}
+}
+async function send(res, status, obj) {
+  await flushLog(res, status < 400, status >= 400 ? [obj?.error, ...(obj?.details || [])].filter(Boolean).join(' · ') : '');
+  return rawSend(res, status, obj);
+}
+const LOGGED = new Set(['import', 'status', 'pin', 'setdesc', 'setduration', 'setgrade', 'setclass', 'addclass', 'setuserclass', 'renameuser', 'approveuser', 'approveall', 'export', 'exportusers', 'results', 'delete', 'clear', 'deleteuser', 'delclass', 'get']);
+const SUB_BLOCKED = new Set(['delete', 'clear', 'deleteuser', 'delclass']);       // xóa dữ liệu: chỉ admin chính
+const MAIN_ONLY = new Set(['listadmins', 'createadmin', 'setadminpw', 'toggleadmin', 'deleteadmin', 'log']);
+function describe(action, b, id) {
+  const g = b.grade ? 'khối ' + b.grade : 'tất cả khối';
+  switch (action) {
+    case 'import': return `Thêm đề "${b.exam?.id || '?'}" (${String(b.exam?.title || '').slice(0, 60)})${b.replace ? ', ghi đè' : ''}`;
+    case 'status': return `${b.status === 'open' ? 'Mở' : 'Khóa'} đề ${id}`;
+    case 'pin': return `Đưa đề ${id} lên đầu`;
+    case 'setdesc': return `Sửa mô tả đề ${id}: "${String(b.description || '').slice(0, 80)}"`;
+    case 'setduration': return `Đặt thời gian đề ${id}: ${b.minutes || 0} phút`;
+    case 'setgrade': return `Đổi khối của đề ${id} thành ${b.grade || 'mọi khối'}`;
+    case 'setclass': return `Gán mã lớp ${b.code || '(chung cả khối)'} cho đề ${id}`;
+    case 'addclass': return `Thêm mã lớp ${b.code} (khối ${b.grade})`;
+    case 'setuserclass': return `Đổi mã lớp của ${b.username} thành ${b.code || '(trống)'}`;
+    case 'renameuser': return `Sửa tên ${b.username} thành "${b.name}"`;
+    case 'approveuser': return `Duyệt tài khoản ${b.username}`;
+    case 'approveall': return `Duyệt hàng loạt (${g}, mã ${b.cls || 'tất cả'})`;
+    case 'export': return `Tải Excel kết quả đề ${id}`;
+    case 'exportusers': return 'Tải Excel danh sách học sinh';
+    case 'results': return `Xem kết quả đề ${id}`;
+    case 'get': return `Tải JSON đề ${id}`;
+    case 'delete': return `Thử xóa đề ${id}`;
+    case 'clear': return `Thử xóa bài nộp của đề ${id}`;
+    case 'deleteuser': return `Thử xóa tài khoản ${b.username}`;
+    case 'delclass': return `Thử xóa mã lớp ${b.code}`;
+    default: return action;
+  }
+}
 const GREEN = 'FF166534', OK = 'FFDCFCE7', BAD = 'FFFEE2E2', HALF = 'FFFEF3C7';
 const fmtTime = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }).replace(',', ''); // dd/mm/yyyy hh:mm:ss
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
@@ -122,18 +161,36 @@ export default wrap(async (req, res) => {
   if (action === 'login') {
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
     if (!process.env.ADMIN_PASSWORD) return send(res, 500, { error: 'Chưa đặt biến môi trường ADMIN_PASSWORD trên Vercel.' });
-    if (!checkPassword(String(body(req).password || ''))) { await sleep(800); return send(res, 401, { error: 'Sai mật khẩu.' }); }
+    const lb = body(req), un = String(lb.username || '').trim().toLowerCase();
+    if (un) {  // admin phụ
+      const st0 = await getStore();
+      const row = await st0.getAdmin(un);
+      const good = row && !row.disabled && checkHash(String(lb.password || ''), row.pwHash);
+      try { await st0.addLog({ admin: un, action: 'login', detail: good ? 'Đăng nhập' : row?.disabled ? 'Đăng nhập bị chặn (tài khoản đã khóa)' : 'Đăng nhập sai tên hoặc mật khẩu', ok: !!good }); } catch {}
+      if (!good) { await sleep(800); return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu admin.' }); }
+      return send(res, 200, { token: makeToken('sub', un) });
+    }
+    if (!checkPassword(String(lb.password || ''))) { await sleep(800); return send(res, 401, { error: 'Sai mật khẩu.' }); }
     return send(res, 200, { token: makeToken() });
   }
 
-  if (!isAdmin(req)) return send(res, 401, { error: 'Cần đăng nhập quản trị.' });
+  const who = adminOf(req);
+  if (!who) return send(res, 401, { error: 'Cần đăng nhập quản trị.' });
   const store = await getStore();
   const b = body(req);
   const id = String(req.query?.id || b.id || '');
+  const isMain = who.role === 'main';
+  if (!isMain) {
+    const row = await store.getAdmin(who.name);
+    if (!row || row.disabled) return send(res, 401, { error: 'Tài khoản admin phụ đã bị khóa hoặc xóa.' });
+    if (LOGGED.has(action)) res.__log = { store, admin: who.name, action, detail: describe(action, b, id) };
+    if (MAIN_ONLY.has(action)) return send(res, 403, { error: 'Chỉ admin chính mới dùng được mục này.' });
+    if (SUB_BLOCKED.has(action)) return send(res, 403, { error: 'Admin phụ không được xóa dữ liệu. Thầy (admin chính) xóa giúp nhé.' });
+  }
 
   switch (action) {
     case 'list':
-      return send(res, 200, { exams: sortExams(await store.listExams()), classes: await store.listClasses() });
+      return send(res, 200, { exams: sortExams(await store.listExams()), classes: await store.listClasses(), me: { role: who.role, name: who.name } });
     case 'get': {
       const row = await store.getExam(id);
       return row ? send(res, 200, { exam: row.exam }) : send(res, 404, { error: 'Không thấy đề.' });
@@ -230,6 +287,7 @@ export default wrap(async (req, res) => {
       await store.deleteUser(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
     }
     case 'exportusers': {
+      await flushLog(res, true);
       const g = Number(req.query?.grade), cls = String(req.query?.cls || '');
       const buf = await usersWorkbook((await store.listUsers()).filter((u) => u.status !== 'pending' && (!g || u.grade === g) && (g ? (cls === '' || (cls === '*' ? !u.classCode : u.classCode === cls)) : true)));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -237,6 +295,23 @@ export default wrap(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).send(buf);
     }
+    case 'listadmins': return send(res, 200, { admins: await store.listAdmins() });
+    case 'createadmin': {
+      const un = String(b.username || '').trim().toLowerCase(), pw = String(b.password || '');
+      if (!/^[a-z0-9._-]{3,30}$/.test(un)) return send(res, 400, { error: 'Tên đăng nhập admin phụ: 3–30 ký tự, chữ không dấu, số và . _ -' });
+      if (pw.length < 6 || pw.length > 60) return send(res, 400, { error: 'Mật khẩu admin phụ từ 6 đến 60 ký tự.' });
+      const dn = String(b.displayName || '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 60) || un;
+      if (!(await store.createAdmin(un, dn, hashPw(pw)))) return send(res, 409, { error: 'Tên đăng nhập này đã có.' });
+      return send(res, 200, { ok: true });
+    }
+    case 'setadminpw': {
+      const pw = String(b.password || '');
+      if (pw.length < 6 || pw.length > 60) return send(res, 400, { error: 'Mật khẩu từ 6 đến 60 ký tự.' });
+      await store.setAdminPw(String(b.username || '').toLowerCase(), hashPw(pw)); return send(res, 200, { ok: true });
+    }
+    case 'toggleadmin': await store.setAdminDisabled(String(b.username || '').toLowerCase(), b.disabled === true); return send(res, 200, { ok: true });
+    case 'deleteadmin': await store.deleteAdmin(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
+    case 'log': return send(res, 200, { log: await store.listLog(500) });
     case 'pin':
       await store.pin(id); return send(res, 200, { ok: true });
     case 'delete':
@@ -253,6 +328,7 @@ export default wrap(async (req, res) => {
     case 'export': {
       const row = await store.getExam(id);
       if (!row) return send(res, 404, { error: 'Không thấy đề.' });
+      await flushLog(res, true);
       const buf = await buildWorkbook(row, await store.listSubmissions(id));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename="ket-qua-${row.id}.xlsx"`);
