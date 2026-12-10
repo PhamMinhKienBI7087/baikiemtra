@@ -13,7 +13,7 @@
 <div id="foot"></div>
 <script type="module">
 import { header, footer, api, esc, num, store } from '/assets/common.js';
-document.getElementById('head').innerHTML = header('<a class="head-link" href="/">Trang học sinh</a>');
+document.getElementById('head').innerHTML = header('<a class="head-link" href="/">Trang học sinh</a>', { line: 'TRANG QUẢN TRỊ', size: 'sm' });
 document.getElementById('foot').innerHTML = footer();
 const app = document.getElementById('app');
 let token = store.sget('bkt_admin') || '';

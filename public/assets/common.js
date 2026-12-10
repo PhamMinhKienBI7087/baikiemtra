@@ -15,11 +15,15 @@ export function fmt(s) {
     .replace(/\n/g, '<br>');
 }
 
-export function header(rightHtml = '') {
+// Banner dùng chung cho mọi trang. size: 'full' (trang chủ) hoặc 'sm' (trang quản trị, trang làm bài).
+export function header(rightHtml = '', hero = { line: 'BÀI KIỂM TRA SINH HỌC TRỰC TUYẾN', desc: '', size: 'sm' }) {
   return `<header class="site-head"><div class="wrap">
     <div class="logo">${LEAF}</div>
     <div class="brand"><h1>SINH HỌC</h1><p>Thầy Phạm Minh Kiên</p></div>${rightHtml}
-  </div></header>`;
+  </div></header>
+  <section class="hero ${hero.size === 'full' ? '' : 'hero-sm'}" aria-label="Thầy Phạm Minh Kiên"><div class="hero-in"><div class="hero-img" role="img" aria-label="Thầy Phạm Minh Kiên cùng học sinh"></div>
+    <div class="hero-tx"><p class="hero-k">THẦY</p><h2 class="hero-n">PHẠM MINH KIÊN</h2>
+      <p class="hero-s">${hero.line}</p>${hero.desc ? `<p class="hero-d">${hero.desc}</p>` : ''}</div></div></section>`;
 }
 
 export function footer() {

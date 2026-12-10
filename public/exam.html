@@ -13,7 +13,7 @@
 <div id="foot"></div>
 <script type="module">
 import { header, footer, api, esc, fmt, num, store } from '/assets/common.js';
-document.getElementById('head').innerHTML = header('<a class="head-link" href="/">← Danh sách bài</a>');
+document.getElementById('head').innerHTML = header('<a class="head-link" href="/">← Danh sách bài</a>', { line: 'BÀI KIỂM TRA SINH HỌC TRỰC TUYẾN', size: 'sm' });
 document.getElementById('foot').innerHTML = footer();
 
 const qs = new URLSearchParams(location.search);
