@@ -1,6 +1,6 @@
 import { getStore } from '../lib/store.js';
 import { send, body, wrap } from '../lib/http.js';
-import { encryptPw, pwEquals, makeUserToken, currentUser, publicUser } from '../lib/user.js';
+import { encryptPw, pwEquals, makeUserToken, currentUser, publicUser, normClass } from '../lib/user.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -30,7 +30,13 @@ export default wrap(async (req, res) => {
     if (![10, 11, 12].includes(grade)) return send(res, 400, { error: 'Em chọn khối lớp 10, 11 hoặc 12.' });
     if (school.length < 2) return send(res, 400, { error: 'Em nhập tên trường.' });
     if (province.length < 2) return send(res, 400, { error: 'Em nhập tỉnh/thành phố.' });
-    const ok = await store.createUser({ username, displayName: display, name, grade, school, province, pwEnc: encryptPw(pw) });
+    const classCode = normClass(b.classCode);
+    const gradeClasses = (await store.listClasses()).filter((c) => c.grade === grade);
+    if (gradeClasses.length) {
+      if (!classCode) return send(res, 400, { error: 'Em nhập mã lớp do thầy cung cấp.' });
+      if (!gradeClasses.some((c) => c.code === classCode)) return send(res, 400, { error: `Mã lớp "${classCode}" chưa đúng với khối ${grade}. Em hỏi lại thầy mã lớp nhé.` });
+    }
+    const ok = await store.createUser({ username, displayName: display, name, grade, classCode: gradeClasses.length ? classCode : '', school, province, pwEnc: encryptPw(pw) });
     if (!ok) return send(res, 409, { error: 'Tên đăng nhập này đã có người dùng, em chọn tên khác nhé.' });
     const u = await store.getUser(username);
     return send(res, 200, { token: makeUserToken(username), user: publicUser(u) });

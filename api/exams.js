@@ -2,7 +2,7 @@ import { getStore } from '../lib/store.js';
 import { publicExam } from '../lib/validate.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, wrap } from '../lib/http.js';
-import { currentUser } from '../lib/user.js';
+import { currentUser, canAccess, denyMsg } from '../lib/user.js';
 import { effStatus, statusMessage } from '../lib/schedule.js';
 
 // Mở trước (ưu tiên mới nhất lên đầu), khóa sau.
@@ -22,7 +22,7 @@ export default wrap(async (req, res) => {
   if (!id) {
     const all = await store.listExams();
     // Đề có khối chỉ hiện với học sinh đúng khối; chưa đăng nhập thì chưa thấy.
-    const vis = all.filter((e) => !e.grade || (user && user.grade === e.grade));
+    const vis = all.filter((e) => canAccess(e, user));
     const hidden = all.length - vis.length;
     const list = sortExams(vis.map((e) => ({
       id: e.id, title: e.title, description: e.description, status: effStatus(e),
@@ -36,7 +36,7 @@ export default wrap(async (req, res) => {
   const admin = isAdmin(req);
   if (row.exam.grade && !admin) {
     if (!user) return send(res, 401, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}. Em đăng nhập (hoặc đăng ký tài khoản) ở trang chủ nhé.`, needLogin: true });
-    if (user.grade !== row.exam.grade) return send(res, 403, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}.` });
+    if (!canAccess(row.exam, user)) return send(res, 403, { error: denyMsg(row.exam) });
   }
   const st = effStatus(row);
   if (st !== 'open' && !admin) return send(res, 403, { error: statusMessage(st, row), locked: true });

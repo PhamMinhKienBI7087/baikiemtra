@@ -204,7 +204,7 @@ function renderResult(res) {
 /* ---------- Mở đầu ---------- */
 function renderIntro() {
   if (me) {
-    info = { name: me.name, className: 'Lớp ' + me.grade, school: me.school, province: me.province };
+    info = { name: me.name, className: 'Lớp ' + me.grade + (me.classCode ? ' · ' + me.classCode : ''), school: me.school, province: me.province };
     app.innerHTML = `${isPreview ? '<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b>. Bài nộp được chấm nhưng không lưu.</div>' : ''}
       <div class="card"><h2>${esc(exam.title)}</h2>
         ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}

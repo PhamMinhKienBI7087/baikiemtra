@@ -3,7 +3,7 @@ import { getStore } from '../lib/store.js';
 import { cleanAnswers, grade, reveal } from '../lib/grade.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, body, clientIp, wrap } from '../lib/http.js';
-import { currentUser } from '../lib/user.js';
+import { currentUser, canAccess, denyMsg } from '../lib/user.js';
 import { effStatus, statusMessage, SUBMIT_GRACE_MS } from '../lib/schedule.js';
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -24,10 +24,10 @@ export default wrap(async (req, res) => {
   const user = await currentUser(req, store);
   if (row.exam.grade && !preview) {
     if (!user) return send(res, 401, { error: 'Em cần đăng nhập để nộp bài.', needLogin: true });
-    if (user.grade !== row.exam.grade) return send(res, 403, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}.` });
+    if (!canAccess(row.exam, user)) return send(res, 403, { error: denyMsg(row.exam) });
   }
   const student = user
-    ? { name: user.name, className: 'Lớp ' + user.grade, school: user.school, province: user.province }
+    ? { name: user.name, className: 'Lớp ' + user.grade + (user.classCode ? ' · ' + user.classCode : ''), school: user.school, province: user.province }
     : {
       name: clean(b.student?.name, 80), className: clean(b.student?.className, 30),
       school: clean(b.student?.school, 100), province: clean(b.student?.province, 60),

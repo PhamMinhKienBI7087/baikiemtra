@@ -32,7 +32,7 @@ async function loadMe() {
 function authView(mode = 'login', msg = '') {
   if (me) {
     authBox.innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-      <div><b>${esc(me.name)}</b> · Lớp ${me.grade} · ${esc(me.school)}<br><small style="color:var(--muted,#4b5f52)">Tài khoản: ${esc(me.username)}</small></div>
+      <div><b>${esc(me.name)}</b> · Lớp ${me.grade}${me.classCode ? ' · mã ' + esc(me.classCode) : ''} · ${esc(me.school)}<br><small style="color:var(--muted,#4b5f52)">Tài khoản: ${esc(me.username)}</small></div>
       <button class="btn sm ghost" id="logout">Đăng xuất</button></div>`;
     document.getElementById('logout').onclick = async () => { store.del('bkt_user'); me = null; authView(); await loadList(); };
     return;
@@ -45,6 +45,7 @@ function authView(mode = 'login', msg = '') {
       <div><label class="f" for="p">Mật khẩu *</label><input type="text" id="p" autocomplete="${reg ? 'new-password' : 'current-password'}" maxlength="40" autocapitalize="off" spellcheck="false"></div>
       ${reg ? `<div><label class="f" for="n">Họ và tên thật *</label><input type="text" id="n" autocomplete="name" maxlength="80"><div class="note" style="margin-top:4px">Nhập đúng họ tên thật, tiếng Việt có dấu. Hệ thống tự viết hoa chữ cái đầu mỗi từ.</div></div>
       <div><label class="f" for="g">Khối lớp *</label><select id="g"><option value="">Chọn khối</option><option>10</option><option>11</option><option>12</option></select></div>
+      <div><label class="f" for="mc">Mã lớp *</label><input type="text" id="mc" maxlength="20" autocapitalize="characters" spellcheck="false" placeholder="Mã lớp do thầy cung cấp"><div class="note" style="margin-top:4px">Em chọn khối lớp trước, rồi nhập mã lớp thầy đã đưa cho lớp em.</div></div>
       <div><label class="f" for="s">Trường *</label><input type="text" id="s" maxlength="100"></div>
       <div><label class="f" for="pr">Tỉnh/Thành phố *</label><input type="text" id="pr" maxlength="60"></div>` : ''}
     </div>
@@ -57,7 +58,7 @@ function authView(mode = 'login', msg = '') {
     e.preventDefault();
     try {
       const r = await api('/api/auth?action=' + (reg ? 'register' : 'login'), { method: 'POST', body: reg
-        ? { username: v('u'), password: v('p'), name: v('n'), grade: v('g'), school: v('s'), province: v('pr') }
+        ? { username: v('u'), password: v('p'), name: v('n'), grade: v('g'), classCode: v('mc'), school: v('s'), province: v('pr') }
         : { username: v('u'), password: v('p') } });
       store.set('bkt_user', r.token); me = r.user; authView(); await loadList();
     } catch (er) { document.getElementById('aerr').textContent = er.message; }

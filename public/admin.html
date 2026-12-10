@@ -35,17 +35,45 @@ function loginView(msg = '') {
   };
 }
 
+let classes = [], allExams = [];
+let view = { grade: 10, cls: '' };
+try { const v0 = JSON.parse(store.get('bkt_adm_view') || 'null'); if (v0 && [0, 10, 11, 12].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || '') }; } catch {}
+const saveView = () => store.set('bkt_adm_view', JSON.stringify(view));
+const inView = (e) => (view.grade ? e.grade === view.grade : !e.grade) && (!view.grade || view.cls === '' || (view.cls === '*' ? !e.classCode : e.classCode === view.cls));
+
 async function dash() {
-  let exams;
-  try { exams = (await A('list')).exams; } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  try { const r = await A('list'); allExams = r.exams; classes = r.classes || []; } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  if (view.grade && view.cls && view.cls !== '*' && !classes.some((c) => c.code === view.cls && c.grade === view.grade)) view.cls = '';
+  const cnt = (g) => allExams.filter((e) => (g ? e.grade === g : !e.grade)).length;
+  const tabs = [10, 11, 12, 0].map((g) => `<button class="btn sm ${view.grade === g ? '' : 'ghost'}" data-tab="${g}">${g ? 'Lớp ' + g : 'Mọi khối'} (${cnt(g)})</button>`).join(' ');
+  const gc = classes.filter((c) => c.grade === view.grade);
+  const inG = allExams.filter((e) => e.grade === view.grade);
+  const bar = view.grade ? `<div class="card" style="padding:12px 16px;margin:10px 0"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>Mã lớp:</b>
+      <select id="clsel" style="width:auto;min-width:210px">
+        <option value="" ${view.cls === '' ? 'selected' : ''}>Tất cả mã lớp (${inG.length} đề)</option>
+        <option value="*" ${view.cls === '*' ? 'selected' : ''}>Đề chung cả khối (${inG.filter((e) => !e.classCode).length})</option>
+        ${gc.map((c) => `<option value="${esc(c.code)}" ${view.cls === c.code ? 'selected' : ''}>${esc(c.code)} (${inG.filter((e) => e.classCode === c.code).length} đề)</option>`).join('')}
+      </select>
+      <button class="btn sm ghost" id="addcls">+ Thêm mã lớp</button>
+      ${view.cls && view.cls !== '*' ? '<button class="btn sm warn" id="delcls">Xóa mã lớp này</button>' : ''}
+      ${gc.length ? '' : '<span class="note" style="margin:0">Khối này chưa có mã lớp, học sinh đăng ký không cần nhập mã.</span>'}</div></div>` : '';
+  const list = allExams.filter(inView);
+  const where = view.grade ? `Lớp ${view.grade}${view.cls === '*' ? ' · chung cả khối' : view.cls ? ' · mã ' + view.cls : ''}` : 'Mọi khối';
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Các bài kiểm tra</h2>
-      <div style="display:flex;gap:8px"><button class="btn" id="add">+ Thêm đề</button><button class="btn ghost" id="usersbtn">Tài khoản học sinh</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
-    <p class="lead" style="margin-top:6px">Bài đang mở nằm trên, bài vừa mở hoặc vừa “đưa lên đầu” nằm trên cùng. Đề mới thêm luôn ở trạng thái khóa để thầy kiểm tra trước.</p>
-    <div id="exams">${exams.length ? exams.map(card).join('') : '<div class="card empty">Chưa có đề nào. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div><div id="upanel"></div>`;
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="add">+ Thêm đề vào ${esc(where)}</button><button class="btn ghost" id="usersbtn">Tài khoản học sinh</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${tabs}</div>${bar}
+    <p class="lead" style="margin-top:6px">Đang xem: <b>${esc(where)}</b>. Bài đang mở nằm trên. Đề mới thêm luôn ở trạng thái khóa để thầy kiểm tra trước.</p>
+    <div id="exams">${list.length ? list.map(card).join('') : '<div class="card empty">Chưa có đề nào ở mục này. Bấm “+ Thêm đề”.</div>'}</div><div id="panel"></div><div id="upanel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
   document.getElementById('add').onclick = addView;
+  app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { view = { grade: Number(b.dataset.tab), cls: '' }; saveView(); dash(); }));
+  const cs = document.getElementById('clsel'); if (cs) cs.onchange = () => { view.cls = cs.value; saveView(); dash(); };
+  const ac = document.getElementById('addcls'); if (ac) ac.onclick = async () => { const c = prompt(`Thêm mã lớp mới cho khối ${view.grade} (chữ không dấu, số, . _ - ; ví dụ 12A1 hoặc LTD-K12):`); if (!c || !c.trim()) return; try { const r = await post('addclass', { grade: view.grade, code: c }); view.cls = r.code; saveView(); toast('Đã thêm mã lớp ' + r.code); dash(); } catch (e) { alert(e.message); } };
+  const dc = document.getElementById('delcls'); if (dc) dc.onclick = async () => { if (!confirm(`Xóa mã lớp ${view.cls}? Các đề đang gán mã này sẽ thành đề chung cả khối; học sinh đã đăng ký mã này vẫn giữ mã cũ (thầy đổi ở danh sách tài khoản).`)) return; try { await post('delclass', { code: view.cls }); view.cls = ''; saveView(); toast('Đã xóa mã lớp'); dash(); } catch (e) { alert(e.message); } };
   app.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => act(b.dataset.act, b.dataset.id, b)));
   app.querySelectorAll('[data-grade]').forEach((s2) => (s2.onchange = async () => { try { await post('setgrade', { id: s2.dataset.grade, grade: s2.value }); toast('Đã đổi khối được làm bài'); dash(); } catch (e) { alert(e.message); } }));
+  app.querySelectorAll('[data-class]').forEach((s3) => (s3.onchange = async () => { try { await post('setclass', { id: s3.dataset.class, code: s3.value }); toast(s3.value ? 'Đã gán mã lớp ' + s3.value : 'Đã chuyển thành đề chung cả khối'); dash(); } catch (e) { alert(e.message); } }));
   app.querySelectorAll('[data-dur]').forEach((i2) => (i2.onchange = async () => { try { await post('setduration', { id: i2.dataset.dur, minutes: i2.value }); toast(i2.value > 0 ? 'Đã đặt thời gian làm bài ' + i2.value + ' phút' : 'Đã bỏ giới hạn thời gian'); } catch (e) { alert(e.message); } }));
   app.querySelectorAll('[data-desc]').forEach((b2) => (b2.onclick = async () => { const t = prompt('Mô tả đề (học sinh thấy dòng này):', b2.dataset.dv); if (t === null) return; try { await post('setdesc', { id: b2.dataset.desc, description: t }); toast('Đã sửa mô tả'); dash(); } catch (e) { alert(e.message); } }));
   document.getElementById('usersbtn').onclick = () => { usersView(); document.getElementById('upanel').scrollIntoView({ behavior: 'smooth' }); };
@@ -56,11 +84,12 @@ function card(e) {
   const open = e.status === 'open';
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div>
       <h3 style="margin:0 0 4px;color:var(--g900)">${esc(e.title)}</h3>
-      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span><span class="tag">${e.grade ? 'Lớp ' + e.grade : 'Mọi khối'}</span></div></div></div>
+      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span><span class="tag">${e.grade ? 'Lớp ' + e.grade : 'Mọi khối'}${e.classCode ? ' · mã ' + esc(e.classCode) : ''}</span></div></div></div>
     <div class="actions">
       ${open ? `<button class="btn sm warn" data-act="lock" data-id="${esc(e.id)}">Khóa bài</button><button class="btn sm ghost" data-act="pin" data-id="${esc(e.id)}">Đưa lên đầu</button>`
         : `<button class="btn sm" data-act="open" data-id="${esc(e.id)}">Mở bài &amp; đưa lên đầu</button>`}
       <select style="width:auto" class="btn sm ghost" data-grade="${esc(e.id)}" title="Khối được làm bài"><option value="" ${!e.grade ? 'selected' : ''}>Mọi khối</option>${[10, 11, 12].map((g) => `<option value="${g}" ${e.grade === g ? 'selected' : ''}>Chỉ lớp ${g}</option>`).join('')}</select>
+      ${e.grade ? `<select style="width:auto" class="btn sm ghost" data-class="${esc(e.id)}" title="Mã lớp được làm bài"><option value="" ${!e.classCode ? 'selected' : ''}>Chung cả khối</option>${classes.filter((c) => c.grade === e.grade).map((c) => `<option value="${esc(c.code)}" ${e.classCode === c.code ? 'selected' : ''}>Mã ${esc(c.code)}</option>`).join('')}</select>` : ''}
       <label class="btn sm ghost" style="display:inline-flex;gap:6px;align-items:center;cursor:default">⏱ <input type="number" min="0" max="300" style="width:64px;padding:2px 6px" data-dur="${esc(e.id)}" value="${e.durationMin || ''}" placeholder="∞" title="Số phút làm bài (để trống = không giới hạn)"> phút</label>
       <button class="btn sm ghost" data-desc="${esc(e.id)}" data-dv="${esc(e.description || '')}">Sửa mô tả</button>
       <a class="btn sm ghost" href="/exam.html?id=${encodeURIComponent(e.id)}&preview=1" target="_blank">Xem thử</a>
@@ -107,19 +136,20 @@ async function usersView() {
   let users; try { ({ users } = await A('users')); } catch (e) { panel.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
   panel.innerHTML = `<div class="card"><h2>Tài khoản học sinh (${users.length})</h2>
     <button class="btn sm" id="ur">Làm mới</button> <button class="btn sm" id="ux">Tải Excel tài khoản</button>
-    <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
-    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap"><button class="btn sm" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm warn" data-du="${esc(u.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Chưa có tài khoản.</td></tr>'}
+    <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Mã lớp</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
+    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap"><button class="btn sm" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> <button class="btn sm warn" data-du="${esc(u.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="9" class="empty">Chưa có tài khoản.</td></tr>'}
     </tbody></table></div></div>`;
   document.getElementById('ur').onclick = async (ev) => { ev.target.disabled = true; await usersView(); };
   document.getElementById('ux').onclick = async (ev) => { ev.target.disabled = true; try { const r = await A('exportusers'); download(await r.blob(), 'tai-khoan-hoc-sinh.xlsx'); } catch (e) { alert(e.message); } ev.target.disabled = false; };
   panel.querySelectorAll('[data-ru]').forEach((b) => (b.onclick = async () => { const n = prompt('Sửa họ tên cho tài khoản ' + b.dataset.ru + ':', b.dataset.nm); if (n === null || !n.trim()) return; try { await post('renameuser', { username: b.dataset.ru, name: n }); } catch (e) { alert(e.message); } usersView(); }));
+  panel.querySelectorAll('[data-uc]').forEach((b) => (b.onclick = async () => { const c = prompt('Mã lớp cho tài khoản ' + b.dataset.uc + ' (để trống = bỏ mã lớp):', b.dataset.cv); if (c === null) return; try { await post('setuserclass', { username: b.dataset.uc, code: c }); } catch (e) { alert(e.message); } usersView(); }));
   panel.querySelectorAll('[data-du]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa tài khoản ' + b.dataset.du + '? Bài đã nộp vẫn giữ.')) return; await post('deleteuser', { username: b.dataset.du }); usersView(); }));
   
 }
 
 function addView() {
   document.getElementById('panel').innerHTML = `<div class="card"><h2>Thêm đề mới</h2>
-    <p class="lead">Dán nội dung JSON của đề (do em soạn cùng thầy) hoặc chọn file .json. Đề mới ở trạng thái <b>khóa</b>; thầy bấm “Xem thử” kiểm tra rồi mới “Mở bài”.</p>
+    <p class="lead">Đề sẽ được gán cho: <b>${view.grade ? 'Lớp ' + view.grade + (view.cls && view.cls !== '*' ? ' · mã ' + esc(view.cls) : ' · chung cả khối') : 'mọi khối (hoặc theo khối ghi trong JSON)'}</b>. Dán nội dung JSON của đề (do em soạn cùng thầy) hoặc chọn file .json. Đề mới ở trạng thái <b>khóa</b>; thầy bấm “Xem thử” kiểm tra rồi mới “Mở bài”.</p>
     <input type="file" id="file" accept=".json,application/json" style="margin-bottom:10px">
     <textarea id="json" placeholder='{ "title": "...", "questions": [ ... ] }'></textarea>
     <label style="display:block;margin:10px 0"><input type="checkbox" id="rep"> Ghi đè nếu đã có đề trùng id (giữ nguyên các bài nộp cũ)</label>
@@ -129,6 +159,7 @@ function addView() {
   document.getElementById('go').onclick = async () => {
     const out = document.getElementById('res'); out.innerHTML = '';
     let exam; try { exam = JSON.parse(document.getElementById('json').value); } catch (e) { out.innerHTML = `<p class="err">JSON chưa đúng cú pháp: ${esc(e.message)}</p>`; return; }
+    if (view.grade && exam && typeof exam === 'object' && !exam.grade) { exam.grade = view.grade; if (view.cls && view.cls !== '*' && !exam.classCode) exam.classCode = view.cls; }
     try { const r = await post('import', { exam, replace: document.getElementById('rep').checked }); toast(`Đã thêm đề (${r.questions} câu, ${num(r.maxScore)} điểm)`); dash(); }
     catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>` + (e.data?.details ? '<ul class="err">' + e.data.details.map((d) => `<li>${esc(d)}</li>`).join('') + '</ul>' : ''); }
   };
