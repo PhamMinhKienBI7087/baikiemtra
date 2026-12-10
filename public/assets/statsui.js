@@ -9,7 +9,7 @@ const cut = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' 
 
 if (!document.getElementById('statsui-css')) {
   const st = document.createElement('style'); st.id = 'statsui-css';
-  st.textContent = '.sv{width:100%;height:auto;display:block;background:#fff;border-radius:10px}.lk{background:none;border:0;padding:0;font:inherit;color:#166534;font-weight:700;text-decoration:underline;cursor:pointer;text-align:left}.legend{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 0;font-size:.88rem}.legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}td.num,th.num{text-align:right}';
+  st.textContent = '.sv{width:100%;height:auto;display:block;background:#fff;border-radius:10px}.lk{background:none;border:0;padding:0;font:inherit;color:#166534;font-weight:700;text-decoration:underline;cursor:pointer;text-align:left}.bh{fill:transparent;cursor:crosshair}.bh:hover{fill:rgba(21,128,61,.14)}.pt{fill:transparent;cursor:crosshair}.legend{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 0;font-size:.88rem}.legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}td.num,th.num{text-align:right}';
   document.head.appendChild(st);
 }
 
@@ -23,7 +23,7 @@ export function bucket(rows, step) {
   rows.forEach((r) => { counts[Math.round(roundTo(r.raw10 ?? r.scale10, step) / step)]++; });
   return counts;
 }
-export function chartBar(hist, bstep, title, sub) {
+export function chartBar(hist, bstep, title, sub, tips = []) {
   const W = 720, H = 360, L = 56, R = 18, T = 66, B = 56, pw = W - L - R, ph = H - T - B;
   const mx = Math.max(1, ...hist), step = mx <= 5 ? 1 : mx <= 10 ? 2 : Math.ceil(mx / 5), top = Math.ceil(mx / step) * step;
   let g = '';
@@ -36,6 +36,7 @@ export function chartBar(hist, bstep, title, sub) {
     const lab = bstep >= 1 || i % (bstep >= 0.5 ? 2 : per) === 0;   // 0,25: nhãn mỗi điểm nguyên; 0,5: mỗi 1; 1: mọi cột
     if (lab) g += `<text x="${x + w / 2}" y="${T + ph + 18}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="${MUTE}">${num(i * bstep)}</text>`;
     else g += `<line x1="${x + w / 2}" x2="${x + w / 2}" y1="${T + ph}" y2="${T + ph + 4}" stroke="${G}"/>`;
+    g += `<rect class="bh" x="${L + i * bw}" y="${T}" width="${bw}" height="${ph}" fill="transparent" data-tip="${esc(tips[i] || `Điểm ${num(i * bstep)}: ${v} học sinh`)}"/>`;   // vùng chỉ chuột phủ cả chiều cao cột
   });
   return `<svg class="sv" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(title)}">${head(W, title, sub)}${g}<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="${G}" stroke-width="1.5"/>
     <text x="${W / 2}" y="${H - 10}" text-anchor="middle" font-family="${FONT}" font-size="12.5" fill="${MUTE}">Điểm sau làm tròn (bước ${num(bstep)}, thang 10)</text>
@@ -51,9 +52,9 @@ export function chartLine(n, series, title, sub, notes = []) {
   for (let i = 0; i < n; i++) g += `<text x="${X(i)}" y="${T + ph + 18}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="${MUTE}">Bài ${i + 1}</text>`;
   g += `<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="${G}" stroke-width="1.5"/>`;
   series.forEach((s) => {
-    const pts = s.values.map((v, i) => (v == null ? null : [X(i), Y(v), v])).filter(Boolean);
+    const pts = s.values.map((v, i) => (v == null ? null : [X(i), Y(v), v, i])).filter(Boolean);
     if (pts.length > 1) g += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 3}" ${s.dash ? 'stroke-dasharray="6 5"' : ''} stroke-linejoin="round" points="${pts.map((p) => p[0] + ',' + p[1]).join(' ')}"/>`;
-    pts.forEach((p) => { g += `<circle cx="${p[0]}" cy="${p[1]}" r="${s.width > 2 ? 4.5 : 3.5}" fill="#fff" stroke="${s.color}" stroke-width="2.5"/>`; if (s.labels) g += `<text x="${p[0]}" y="${p[1] - 10}" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="700" fill="${s.color}">${num(p[2])}</text>`; });
+    pts.forEach((p) => { g += `<circle cx="${p[0]}" cy="${p[1]}" r="${s.width > 2 ? 4.5 : 3.5}" fill="#fff" stroke="${s.color}" stroke-width="2.5"/><circle class="pt" cx="${p[0]}" cy="${p[1]}" r="12" fill="transparent" data-tip="${esc(`${s.name}: ${num(p[2])} điểm\n${notes[p[3]] || ''}`.trim())}"/>`; if (s.labels) g += `<text x="${p[0]}" y="${p[1] - 10}" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="700" fill="${s.color}">${num(p[2])}</text>`; });
   });
   let lx = L; const leg = series.map((s) => { const x = lx; lx += 30 + s.name.length * 7.2 + 18; return `<line x1="${x}" x2="${x + 22}" y1="58" y2="58" stroke="${s.color}" stroke-width="3" ${s.dash ? 'stroke-dasharray="6 5"' : ''}/><text x="${x + 28}" y="62" font-family="${FONT}" font-size="12.5" fill="${TX}">${esc(s.name)}</text>`; }).join('');
   const nt = notes.map((t, i) => `<text x="${L}" y="${T + ph + B + 14 + i * 16}" font-family="${FONT}" font-size="11.5" fill="${MUTE}">${esc(cut(t, 100))}</text>`).join('');
@@ -73,16 +74,43 @@ export function savePng(svgEl, filename) {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
 }
 const fig = (svg, name, pre = '', post = '') => `<div class="card">${pre}<div data-fig="${esc(name)}">${svg}</div><div style="margin-top:8px"><button class="btn sm ghost" data-png>Tải ảnh biểu đồ (PNG)</button></div>${post}</div>`;
-function wire(el) { el.querySelectorAll('[data-png]').forEach((b) => (b.onclick = () => { const f = b.closest('.card').querySelector('[data-fig]'); savePng(f.querySelector('svg'), f.dataset.fig + '.png'); })); }
+function tipEl() {
+  let t = document.getElementById('sv-tip');
+  if (!t) { t = document.createElement('div'); t.id = 'sv-tip'; t.style.cssText = 'position:fixed;z-index:60;pointer-events:none;background:#14532d;color:#fff;padding:8px 11px;border-radius:9px;font-size:13px;line-height:1.5;max-width:280px;box-shadow:0 6px 20px rgba(0,0,0,.28);display:none;white-space:pre-line'; document.body.appendChild(t); }
+  return t;
+}
+// Trỏ chuột (hoặc chạm trên điện thoại) vào cột / điểm của biểu đồ thì hiện chú thích.
+function wireTips(el) {
+  const t = tipEl();
+  const show = (e) => {
+    const n = e.target.closest && e.target.closest('[data-tip]');
+    if (!n) { t.style.display = 'none'; return; }
+    t.textContent = n.getAttribute('data-tip'); t.style.display = 'block';
+    const w = t.offsetWidth, h = t.offsetHeight; let x = e.clientX + 14, y = e.clientY + 14;
+    if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + h > innerHeight - 8) y = e.clientY - h - 14;
+    t.style.left = Math.max(8, x) + 'px'; t.style.top = Math.max(8, y) + 'px';
+  };
+  el.addEventListener('pointermove', show); el.addEventListener('pointerdown', show);
+  el.addEventListener('pointerleave', () => (t.style.display = 'none'));
+  window.addEventListener('scroll', () => (t.style.display = 'none'), { passive: true });
+}
+function wire(el) {
+  wireTips(el); el.querySelectorAll('[data-png]').forEach((b) => (b.onclick = () => { const f = b.closest('.card').querySelector('[data-fig]'); savePng(f.querySelector('svg'), f.dataset.fig + '.png'); })); }
 const tile = (v, l) => `<div class="stat"><b>${v}</b>${l}</div>`;
 const slug = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 50) || 'bieu-do';
 
 // Thống kê một đề trong một nhóm: biểu đồ cột phân phối điểm + bảng xếp hạng.
 export function renderExam(el, d, o) {
   const s = d.stats, rows = o.order === 'asc' ? [...d.rows].reverse() : d.rows, scope = d.cls.code;
+  const counts = bucket(d.rows, o.step), who = counts.map(() => []);
+  d.rows.forEach((r) => who[Math.round(roundTo(r.raw10 ?? r.scale10, o.step) / o.step)].push(r));
+  const tips = counts.map((v, i) => {
+    const lst = who[i].slice(0, 12).map((r) => `• ${r.name} (${num(r.scale10)})`).join('\n') + (who[i].length > 12 ? `\n… và ${who[i].length - 12} bạn khác` : '');
+    return `Điểm ${num(i * o.step)}\n${v} học sinh${s.submitted ? ' · ' + num(Math.round((v / s.submitted) * 1000) / 10) + '%' : ''}${v ? '\n' + lst : ''}`;
+  });
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2 style="margin:0">${esc(d.exam.title)}</h2><div class="note">${esc(scope)} · mỗi học sinh tính lần làm cao nhất</div></div><button class="btn ghost" data-back>← Quay lại</button></div>
     <div class="stats">${tile(s.submitted + ' / ' + s.students, 'đã nộp')}${tile(s.notYet, 'chưa nộp')}${tile(num(s.avg), 'điểm trung bình')}${tile(num(s.median), 'trung vị')}${tile(num(s.max), 'cao nhất')}${tile(num(s.min), 'thấp nhất')}</div>
-    ${s.submitted ? fig(chartBar(bucket(d.rows, o.step), o.step, 'Phân phối điểm · ' + d.exam.title, `${scope} · ${s.submitted} học sinh đã nộp · làm tròn bước ${num(o.step)}`), 'phan-phoi-diem-' + slug(d.exam.id + '-' + scope), `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>Làm tròn điểm:</b>${[1, 0.5, 0.25].map((x) => `<button class="btn sm ${o.step === x ? '' : 'ghost'}" data-step="${x}">bước ${num(x)}</button>`).join('')}</div>`, `<p class="note" style="margin:8px 0 0">Quy tắc làm tròn thông thường: đúng nửa bước trở lên thì làm tròn lên. Ví dụ bước 1: 8,49 → 8 còn 8,5 → 9; bước 0,25: 8,12 → 8 còn 8,13 → 8,25.</p>`) : '<div class="card empty">Chưa có học sinh nào nộp bài.</div>'}
+    ${s.submitted ? fig(chartBar(counts, o.step, 'Phân phối điểm · ' + d.exam.title, `${scope} · ${s.submitted} học sinh đã nộp · làm tròn bước ${num(o.step)}`, tips), 'phan-phoi-diem-' + slug(d.exam.id + '-' + scope), `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>Làm tròn điểm:</b>${[1, 0.5, 0.25].map((x) => `<button class="btn sm ${o.step === x ? '' : 'ghost'}" data-step="${x}">bước ${num(x)}</button>`).join('')}</div>`, `<p class="note" style="margin:8px 0 0">Trỏ chuột vào từng cột để xem mức điểm, số học sinh và tên các bạn (trong ngoặc là điểm thật). Quy tắc làm tròn thông thường: đúng nửa bước trở lên thì làm tròn lên. Ví dụ bước 1: 8,49 → 8 còn 8,5 → 9; bước 0,25: 8,12 → 8 còn 8,13 → 8,25.</p>`) : '<div class="card empty">Chưa có học sinh nào nộp bài.</div>'}
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h3 style="margin:0">Bảng xếp hạng (${d.rows.length})</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ${o.order === 'desc' ? '' : 'ghost'}" data-o="desc">Cao → thấp</button><button class="btn sm ${o.order === 'asc' ? '' : 'ghost'}" data-o="asc">Thấp → cao</button><button class="btn sm" data-xl>Tải Excel</button></div></div>
       <p class="note" style="margin:6px 0 0">Bấm vào tên học sinh để xem biến động điểm theo thời gian.</p>
