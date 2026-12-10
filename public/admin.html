@@ -24,13 +24,12 @@ const post = (action, body) => A(action, { method: 'POST', body });
 
 function loginView(msg = '') {
   app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập quản trị</h2>
-    <p class="lead">Trang dành cho quản trị viên.</p>
-    <label class="f" for="un">Tên đăng nhập admin phụ <small>(admin chính để trống)</small></label><input type="text" id="un" autocomplete="username" autocapitalize="off" spellcheck="false">
-    <label class="f" for="pw" style="margin-top:10px">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
+    <p class="lead">Trang dành cho admin chính. Admin phụ đăng nhập ở trang <b>/admin2</b>.</p>
+    <label class="f" for="pw">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
     <p class="err">${esc(msg)}</p><div class="submit-bar"><button class="btn" type="submit">Đăng nhập</button></div></form>`;
   document.getElementById('lg').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value, username: document.getElementById('un').value.trim() } });
+    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value } });
       token = r.token; store.sset('bkt_admin', token); dash(); }
     catch (er) { loginView(er.message); }
   };
@@ -175,19 +174,24 @@ const fmtT = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Ho
 let logFilter = '';
 async function adminsView() {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
-  let admins, log;
-  try { admins = (await A('listadmins')).admins; log = (await A('log')).log; } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => { page = 'main'; dash(false); }; return; }
+  let admins, log, allCls;
+  try { allCls = (await A('list')).classes || []; admins = (await A('listadmins')).admins; log = (await A('log')).log; } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => { page = 'main'; dash(false); }; return; }
+  const classCell = (x) => {
+    const mine = x.classes || [], free = allCls.filter((c) => !mine.includes(c.code));
+    return (mine.map((c) => `<span class="chip good" style="display:inline-block;margin:0 4px 4px 0;padding:3px 8px">${esc(c)} <button class="btn sm ghost" style="padding:0 6px" title="Bỏ mã lớp này" data-rc="${esc(x.username)}|${esc(c)}">×</button></span>`).join('') || '<span class="note">Chưa cấp mã lớp nào</span>')
+      + (free.length ? `<div style="margin-top:4px;display:flex;gap:6px;align-items:center"><select data-sel="${esc(x.username)}" style="width:auto;min-width:130px">${free.map((c) => `<option value="${esc(c.code)}">${esc(c.code)} (lớp ${c.grade})</option>`).join('')}</select><button class="btn sm" data-ac="${esc(x.username)}">Cấp</button></div>` : '');
+  };
   const shown = log.filter((l) => !logFilter || l.admin === logFilter);
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Admin phụ &amp; lịch sử hoạt động</h2><button class="btn ghost" id="bk">← Quay lại quản trị</button></div>
-    <p class="lead" style="margin-top:6px">Admin phụ xem, thêm đề, sửa, duyệt học sinh được; <b>không xóa được dữ liệu, không tạo hay xem được admin khác, không xem được lịch sử này</b>. Chỉ admin chính (thầy) mới thấy trang này.</p>
+    <p class="lead" style="margin-top:6px">Admin phụ dùng trang riêng <b>/admin2</b>, chỉ thấy học sinh, bài nộp, điểm và thống kê của <b>những mã lớp thầy cấp</b> (cấp được nhiều mã), duyệt được học sinh trong các lớp đó. Không xóa được dữ liệu, không thấy admin khác, không thấy lịch sử này. Chỉ admin chính (thầy) mới thấy trang này.</p>
     <div class="card"><h3 style="margin-top:0">Tạo admin phụ</h3>
       <div class="grid2"><div><label class="f" for="na">Tên đăng nhập *</label><input type="text" id="na" autocapitalize="off" spellcheck="false" placeholder="vd: admin2" maxlength="30"></div>
       <div><label class="f" for="nn">Tên người dùng (để thầy dễ nhớ)</label><input type="text" id="nn" maxlength="60" placeholder="vd: Cô Lan"></div>
       <div><label class="f" for="np">Mật khẩu * (6–60 ký tự)</label><input id="np" type="text" autocapitalize="off" spellcheck="false" maxlength="60"></div></div>
       <p class="err" id="aerr2"></p><button class="btn" id="mk">Tạo admin phụ</button>
-      <p class="note" style="margin-top:8px">Người đó đăng nhập ở trang quản trị: điền <b>tên đăng nhập này</b> và mật khẩu. Mật khẩu được lưu để thầy xem lại bất cứ lúc nào ở bảng bên dưới, quên thì thầy đặt mật khẩu mới.</p></div>
-    <div class="card"><h3 style="margin-top:0">Danh sách admin phụ (${admins.length})</h3><div class="scroll"><table class="res"><thead><tr><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Tên</th><th>Trạng thái</th><th>Tạo lúc</th><th></th></tr></thead><tbody>
-      ${admins.map((x) => `<tr><td>${esc(x.username)}</td><td>${x.password ? `<code>${esc(x.password)}</code>` : '<span class="note">Chưa xem được, bấm Đổi mật khẩu để đặt lại</span>'}</td><td>${esc(x.displayName)}</td><td>${x.disabled ? '<b style="color:#b91c1c">Đã khóa</b>' : 'Đang hoạt động'}</td><td>${fmtT(x.createdAt)}</td><td style="white-space:nowrap"><button class="btn sm" data-pw="${esc(x.username)}">Đổi mật khẩu</button> <button class="btn sm ghost" data-tg="${esc(x.username)}" data-dis="${x.disabled ? 0 : 1}">${x.disabled ? 'Mở khóa' : 'Khóa'}</button> <button class="btn sm warn" data-rm="${esc(x.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Chưa có admin phụ nào.</td></tr>'}
+      <p class="note" style="margin-top:8px">Người đó đăng nhập ở <b>https://baikiemtra-livid.vercel.app/admin2</b> bằng <b>tên đăng nhập này</b> và mật khẩu. Tạo xong thầy cấp mã lớp ở bảng bên dưới. Mật khẩu được lưu để thầy xem lại bất cứ lúc nào ở bảng bên dưới, quên thì thầy đặt mật khẩu mới.</p></div>
+    <div class="card"><h3 style="margin-top:0">Danh sách admin phụ (${admins.length})</h3><div class="scroll"><table class="res"><thead><tr><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Mã lớp được cấp</th><th>Tên</th><th>Trạng thái</th><th>Tạo lúc</th><th></th></tr></thead><tbody>
+      ${admins.map((x) => `<tr><td>${esc(x.username)}</td><td>${x.password ? `<code>${esc(x.password)}</code>` : '<span class="note">Chưa xem được, bấm Đổi mật khẩu để đặt lại</span>'}</td><td>${classCell(x)}</td><td>${esc(x.displayName)}</td><td>${x.disabled ? '<b style="color:#b91c1c">Đã khóa</b>' : 'Đang hoạt động'}</td><td>${fmtT(x.createdAt)}</td><td style="white-space:nowrap"><button class="btn sm" data-pw="${esc(x.username)}">Đổi mật khẩu</button> <button class="btn sm ghost" data-tg="${esc(x.username)}" data-dis="${x.disabled ? 0 : 1}">${x.disabled ? 'Mở khóa' : 'Khóa'}</button> <button class="btn sm warn" data-rm="${esc(x.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa có admin phụ nào.</td></tr>'}
       </tbody></table></div></div>
     <div class="card"><h3 style="margin-top:0">Lịch sử hoạt động (${shown.length})</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><b>Lọc theo admin:</b>
@@ -201,6 +205,9 @@ async function adminsView() {
   document.getElementById('lf').onchange = (e) => { logFilter = e.target.value; adminsView(); };
   document.getElementById('mk').onclick = async () => { try { await post('createadmin', { username: document.getElementById('na').value, displayName: document.getElementById('nn').value, password: document.getElementById('np').value }); toast('Đã tạo admin phụ'); adminsView(); } catch (e) { document.getElementById('aerr2').textContent = e.message; } };
   app.querySelectorAll('[data-pw]').forEach((b) => (b.onclick = async () => { const n = prompt('Mật khẩu mới cho ' + b.dataset.pw + ' (6–60 ký tự):'); if (!n) return; try { await post('setadminpw', { username: b.dataset.pw, password: n }); toast('Đã đổi mật khẩu'); adminsView(); } catch (e) { alert(e.message); } }));
+  const setCls = async (un, arr) => { try { await post('setadminclasses', { username: un, classes: arr }); toast('Đã cập nhật mã lớp'); adminsView(); } catch (e) { alert(e.message); } };
+  app.querySelectorAll('[data-ac]').forEach((b) => (b.onclick = () => { const u = b.dataset.ac, a = admins.find((y) => y.username === u); setCls(u, [...(a.classes || []), app.querySelector(`[data-sel="${u}"]`).value]); }));
+  app.querySelectorAll('[data-rc]').forEach((b) => (b.onclick = () => { const [u, c] = b.dataset.rc.split('|'), a = admins.find((y) => y.username === u); setCls(u, (a.classes || []).filter((z) => z !== c)); }));
   app.querySelectorAll('[data-tg]').forEach((b) => (b.onclick = async () => { await post('toggleadmin', { username: b.dataset.tg, disabled: b.dataset.dis === '1' }); adminsView(); }));
   app.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { if (!confirm('Xóa admin phụ ' + b.dataset.rm + '? Lịch sử hoạt động vẫn giữ.')) return; await post('deleteadmin', { username: b.dataset.rm }); adminsView(); }));
 }
@@ -224,7 +231,7 @@ function addView() {
   document.getElementById('panel').scrollIntoView({ behavior: 'smooth' });
 }
 
-token ? dash() : loginView();
+token ? A('whoami').then((w) => (w.me.role === 'sub' ? location.replace('/admin2') : dash())).catch(() => dash()) : loginView();
 </script>
 </body>
 </html>

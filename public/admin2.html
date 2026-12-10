@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin phụ · Sinh học · Thầy Phạm Minh Kiên</title>
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+.hist{display:flex;align-items:flex-end;gap:6px;height:190px;padding:8px 4px 0;border-bottom:2px solid var(--g200)}
+.hcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.hcol i{display:block;width:100%;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--g600),var(--g800));min-height:2px}
+.hcol span{font-weight:700;font-size:.85rem;color:var(--g800);margin-bottom:3px}
+.hlab{display:flex;gap:6px;padding:4px}.hlab div{flex:1;text-align:center;font-size:.74rem;color:#5b6f63;min-width:0}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+td.num,th.num{text-align:right}
+</style>
+</head>
+<body>
+<div id="head"></div>
+<main><div class="wrap" id="app"></div></main>
+<div id="foot"></div>
+<script type="module">
+import { header, footer, api, esc, num, store } from '/assets/common.js';
+document.getElementById('head').innerHTML = header('<a class="head-link" href="/">Trang học sinh</a>', { line: 'TRANG ADMIN PHỤ', size: 'sm' });
+document.getElementById('foot').innerHTML = footer();
+const app = document.getElementById('app');
+let token = store.sget('bkt_admin') || '';
+const A = (action, opts = {}, qs = '') => api(`/api/admin?action=${action}${qs}`, opts, token);
+const post = (action, body, qs = '') => A(action, { method: 'POST', body }, qs);
+function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+const fmtT = (iso) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+const STT = { open: 'Đang mở', locked: 'Đang khóa', draft: 'Nháp' };
+
+let data = null, cur = { cls: '', sec: 'exams' }, order = 'desc';
+
+function loginView(msg = '') {
+  app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập admin phụ</h2>
+    <p class="lead">Tên đăng nhập và mật khẩu do thầy cấp.</p>
+    <label class="f" for="un">Tên đăng nhập</label><input type="text" id="un" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label class="f" for="pw" style="margin-top:10px">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password">
+    <p class="err">${esc(msg)}</p><div class="submit-bar"><button class="btn" type="submit">Đăng nhập</button></div></form>`;
+  document.getElementById('lg').onsubmit = async (e) => {
+    e.preventDefault();
+    const un = document.getElementById('un').value.trim();
+    if (!un) return loginView('Em nhập tên đăng nhập thầy đã cấp.');
+    try { const r = await api('/api/admin?action=login', { method: 'POST', body: { username: un, password: document.getElementById('pw').value } });
+      token = r.token; store.sset('bkt_admin', token); start(); }
+    catch (er) { loginView(er.message); }
+  };
+}
+function logout() { store.sdel('bkt_admin'); token = ''; loginView(); }
+
+async function start() {
+  app.innerHTML = '<div class="card empty">Đang tải…</div>';
+  try {
+    const w = await A('whoami');
+    if (w.me.role === 'main') { app.innerHTML = `<div class="card"><h2>Đây là trang của admin phụ</h2><p class="lead">Thầy đang đăng nhập admin chính. Thầy vào <a href="/admin">trang quản trị</a> nhé.</p><button class="btn ghost" id="lo">Đăng xuất</button></div>`; document.getElementById('lo').onclick = logout; return; }
+    data = await A('subhome');
+  } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn hoặc tài khoản đã bị khóa, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  if (!data.classes.some((c) => c.code === cur.cls)) cur.cls = data.classes[0]?.code || '';
+  home();
+}
+
+function home() {
+  const me = data.me;
+  const top = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Xin chào ${esc(me.displayName || me.name)}</h2><button class="btn ghost" id="lo">Đăng xuất</button></div>`;
+  if (!data.classes.length) { app.innerHTML = top + `<div class="card empty" style="margin-top:12px">Thầy chưa cấp mã lớp nào cho em. Em nhắn thầy cấp mã lớp rồi tải lại trang nhé.</div>`; document.getElementById('lo').onclick = logout; return; }
+  const c = data.classes.find((x) => x.code === cur.cls);
+  const pend = c.students.filter((s) => s.status === 'pending'), ok = c.students.filter((s) => s.status !== 'pending');
+  const tabs = data.classes.map((x) => { const np = x.students.filter((s) => s.status === 'pending').length; return `<button class="btn sm ${x.code === cur.cls ? '' : 'ghost'}" data-c="${esc(x.code)}">${esc(x.code)} · Lớp ${x.grade}${np ? ` · ${np} chờ duyệt` : ''}</button>`; }).join(' ');
+  const secs = [['exams', `Bài kiểm tra (${c.exams.length})`], ['students', `Học sinh (${ok.length})`], ['pending', `Chờ duyệt (${pend.length})`]].map(([k, t]) => `<button class="btn sm ${cur.sec === k ? '' : 'ghost'}" data-s="${k}">${t}</button>`).join(' ');
+  let body = '';
+  if (cur.sec === 'exams') {
+    body = c.exams.length ? c.exams.map((e) => `<div class="card" style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+        <div><b>${esc(e.title)}</b><div class="note">${STT[e.status] || esc(e.status)} · ${e.questionCount} câu · tối đa ${num(e.maxScore)} điểm · ${e.own ? 'đề riêng của lớp' : 'đề chung cả khối'}</div>
+        <div style="margin-top:6px"><b>${e.submitted}</b> / ${e.total} học sinh đã nộp${e.total > e.submitted ? ` · còn <b>${e.total - e.submitted}</b> chưa nộp` : ''}</div></div>
+        <button class="btn" data-e="${esc(e.id)}">Xem thống kê</button></div></div>`).join('')
+      : '<div class="card empty" style="margin-top:10px">Lớp này chưa có bài kiểm tra nào.</div>';
+  } else if (cur.sec === 'students') {
+    body = `<div class="card" style="margin-top:10px"><div class="scroll"><table class="res"><thead><tr><th>STT</th><th>Họ và tên</th><th>Tài khoản</th><th>Đăng ký lúc</th></tr></thead><tbody>${ok.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td>${fmtT(s.createdAt)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Chưa có học sinh nào.</td></tr>'}</tbody></table></div></div>`;
+  } else {
+    body = `<div class="card" style="margin-top:10px">${pend.length ? `<button class="btn" id="apall">✔ Duyệt tất cả (${pend.length})</button>` : ''}<div class="scroll"><table class="res"><thead><tr><th>Họ và tên</th><th>Tài khoản</th><th>Đăng ký lúc</th><th></th></tr></thead><tbody>${pend.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td>${fmtT(s.createdAt)}</td><td><button class="btn sm" data-ap="${esc(s.username)}">Duyệt</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty">Không có học sinh nào chờ duyệt.</td></tr>'}</tbody></table></div></div>`;
+  }
+  app.innerHTML = top + `<p class="lead" style="margin:6px 0">Em chỉ xem được các mã lớp thầy đã cấp. Chọn mã lớp:</p><div class="tabs">${tabs}</div><div class="tabs">${secs}</div>` + body;
+  document.getElementById('lo').onclick = logout;
+  app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { cur.cls = b.dataset.c; home(); }));
+  app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { cur.sec = b.dataset.s; home(); }));
+  app.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => stats(b.dataset.e)));
+  app.querySelectorAll('[data-ap]').forEach((b) => (b.onclick = async () => { try { await post('approveuser', { username: b.dataset.ap }); toast('Đã duyệt'); data = await A('subhome'); home(); } catch (e) { alert(e.message); } }));
+  const ap = document.getElementById('apall'); if (ap) ap.onclick = async () => { try { const r = await post('approveall', { grade: c.grade, cls: c.code }); toast(`Đã duyệt ${r.approved} học sinh`); data = await A('subhome'); home(); } catch (e) { alert(e.message); } };
+}
+
+async function stats(id) {
+  app.innerHTML = '<div class="card empty">Đang tải…</div>';
+  let d;
+  try { d = await post('subresults', { cls: cur.cls }, '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = home; return; }
+  const s = d.stats, mx = Math.max(1, ...d.hist);
+  const rows = order === 'asc' ? [...d.rows].reverse() : d.rows;
+  const labs = d.hist.map((_, i) => (i === 9 ? '9–10' : `${i}–${i + 1}`));
+  const tile = (v, l) => `<div class="stat"><b>${v}</b>${l}</div>`;
+  app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2 style="margin:0">${esc(d.exam.title)}</h2><div class="note">Lớp ${d.cls.grade} · mã lớp <b>${esc(d.cls.code)}</b> · mỗi học sinh tính lần làm cao nhất</div></div><button class="btn ghost" id="bk">← Quay lại</button></div>
+    <div class="stats">${tile(s.submitted + ' / ' + s.students, 'đã nộp')}${tile(s.notYet, 'chưa nộp')}${tile(num(s.avg), 'điểm trung bình')}${tile(num(s.median), 'trung vị')}${tile(num(s.max), 'cao nhất')}${tile(num(s.min), 'thấp nhất')}</div>
+    <div class="card"><h3 style="margin-top:0">Phân phối điểm (thang 10, số học sinh)</h3>
+      ${s.submitted ? `<div class="hist" role="img" aria-label="Biểu đồ phân phối điểm">${d.hist.map((v) => `<div class="hcol"><span>${v || ''}</span><i style="height:${Math.round((v / mx) * 150)}px"></i></div>`).join('')}</div><div class="hlab">${labs.map((l) => `<div>${l}</div>`).join('')}</div>` : '<p class="empty">Chưa có học sinh nào nộp bài.</p>'}</div>
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h3 style="margin:0">Bảng xếp hạng (${d.rows.length})</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ${order === 'desc' ? '' : 'ghost'}" data-o="desc">Cao → thấp</button><button class="btn sm ${order === 'asc' ? '' : 'ghost'}" data-o="asc">Thấp → cao</button><button class="btn sm" id="xl">Tải Excel</button></div></div>
+      <div class="scroll"><table class="res"><thead><tr><th>Hạng</th><th>Họ và tên</th><th>Tài khoản</th><th class="num">Điểm</th><th class="num">Thang 10</th><th class="num">Số lần làm</th><th>Nộp lúc</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.username)}</td><td class="num"><b>${num(r.score)}</b> / ${num(r.maxScore)}</td><td class="num">${num(r.scale10)}</td><td class="num">${r.attempts}</td><td>${fmtT(r.submittedAt)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa có bài nộp.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0">Chưa nộp bài (${d.notYet.length})</h3>${d.notYet.length ? `<div class="scroll"><table class="res"><thead><tr><th>STT</th><th>Họ và tên</th><th>Tài khoản</th></tr></thead><tbody>${d.notYet.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.name)}</td><td>${esc(u.username)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Tất cả học sinh đã duyệt của lớp đều đã nộp.</p>'}</div>`;
+  document.getElementById('bk').onclick = home;
+  app.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { order = b.dataset.o; stats(id); }));
+  document.getElementById('xl').onclick = async (ev) => { ev.target.disabled = true; try { const r = await A('subexport', {}, `&id=${encodeURIComponent(id)}&cls=${encodeURIComponent(cur.cls)}&order=${order}`); download(await r.blob(), `ket-qua-${id}-${cur.cls}.xlsx`); } catch (e) { alert(e.message); } ev.target.disabled = false; };
+}
+
+token ? start() : loginView();
+</script>
+</body>
+</html>

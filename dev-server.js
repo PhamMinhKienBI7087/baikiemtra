@@ -23,7 +23,7 @@ http.createServer(async (req, res) => {
     const mod = await import('./api/' + name + '.js');
     return mod.default(req, res);
   }
-  let p = u.pathname === '/' ? '/index.html' : u.pathname === '/admin' ? '/admin.html' : u.pathname;
+  let p = u.pathname === '/' ? '/index.html' : u.pathname === '/admin' ? '/admin.html' : u.pathname === '/admin2' ? '/admin2.html' : u.pathname;
   const file = path.join(pub, path.normalize(p));
   if (!file.startsWith(pub) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.statusCode = 404; return res.end('Not found'); }
   res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
