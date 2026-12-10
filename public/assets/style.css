@@ -139,3 +139,17 @@ footer{border-top:1px solid var(--line);padding:22px 0;color:var(--muted);text-a
 .hidden{display:none!important}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--g900);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:var(--shadow);z-index:99;font-weight:600}
 @media print{.sticky,.submit-bar,.site-head .head-link{display:none}}
+
+/* Banner trang chủ */
+.hero{position:relative;overflow:hidden;color:#fff;background:linear-gradient(180deg,rgb(34,148,89) 0%,rgb(28,132,71) 50%,rgb(14,88,39) 100%);isolation:isolate}
+.hero .hero-in{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:center;min-height:280px}
+.hero .hero-img{height:100%;min-height:280px;background:url(/assets/banner-left.jpg) left center/auto 100% no-repeat;-webkit-mask-image:linear-gradient(to right,transparent,#000 10%,#000 84%,transparent);mask-image:linear-gradient(to right,transparent,#000 10%,#000 84%,transparent)}
+.hero .hero-tx{padding:26px 22px 26px 4px}
+.hero .hero-k{font-size:clamp(18px,2.4vw,26px);font-weight:600;letter-spacing:.06em;color:#fde68a;margin:0}
+.hero h2.hero-n{font-size:clamp(28px,4.6vw,52px);line-height:1.08;margin:2px 0 10px;color:#fde68a;background:linear-gradient(180deg,#fff3c4,#e6b94d);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;font-weight:800;letter-spacing:.01em}
+.hero .hero-s{font-size:clamp(15px,1.9vw,21px);font-weight:600;margin:0;letter-spacing:.02em}
+.hero .hero-d{font-size:clamp(13px,1.5vw,16px);margin:6px 0 0;opacity:.92}
+.hero::after{content:"";position:absolute;right:-70px;top:-70px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(163,230,53,.25),transparent 70%);z-index:-1}
+@media(max-width:700px){.hero .hero-in{grid-template-columns:1fr;min-height:0}
+  .hero .hero-img{height:210px;min-height:210px;background-position:center top;background-size:cover;-webkit-mask-image:linear-gradient(to bottom,#000 78%,transparent);mask-image:linear-gradient(to bottom,#000 78%,transparent)}
+  .hero .hero-tx{padding:0 18px 22px;text-align:center}}
