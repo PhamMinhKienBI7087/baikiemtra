@@ -17,8 +17,8 @@ async function send(res, status, obj) {
   await flushLog(res, status < 400, status >= 400 ? [obj?.error, ...(obj?.details || [])].filter(Boolean).join(' · ') : '');
   return rawSend(res, status, obj);
 }
-const LOGGED = new Set(['subresults', 'subexport', 'import', 'status', 'pin', 'setdesc', 'setduration', 'setgrade', 'setclass', 'addclass', 'setuserclass', 'renameuser', 'approveuser', 'approveall', 'export', 'exportusers', 'results', 'delete', 'clear', 'deleteuser', 'delclass', 'get']);
-const SUB_ALLOWED = new Set(['whoami', 'subhome', 'subresults', 'subexport', 'approveuser', 'approveall']);   // admin phụ chỉ được dùng các mục này, trong phạm vi mã lớp được cấp
+const LOGGED = new Set(['examstats', 'statsexport', 'trendexport', 'import', 'status', 'pin', 'setdesc', 'setduration', 'setgrade', 'setclass', 'addclass', 'setuserclass', 'renameuser', 'approveuser', 'approveall', 'export', 'exportusers', 'results', 'delete', 'clear', 'deleteuser', 'delclass', 'get']);
+const SUB_ALLOWED = new Set(['whoami', 'subhome', 'examstats', 'statsexport', 'trend', 'trendexport', 'approveuser', 'approveall']);   // admin phụ chỉ được dùng các mục này, trong phạm vi mã lớp được cấp
 const MAIN_ONLY = new Set(['setadminclasses', 'listadmins', 'createadmin', 'setadminpw', 'toggleadmin', 'deleteadmin', 'log']);
 function describe(action, b, id) {
   const g = b.grade ? 'khối ' + b.grade : 'tất cả khối';
@@ -38,8 +38,9 @@ function describe(action, b, id) {
     case 'export': return `Tải Excel kết quả đề ${id}`;
     case 'exportusers': return 'Tải Excel danh sách học sinh';
     case 'results': return `Xem kết quả đề ${id}`;
-    case 'subresults': return `Xem kết quả đề ${id}, lớp ${b.cls || '?'}`;
-    case 'subexport': return `Tải Excel đề ${id}, lớp ${b.cls || '?'}`;
+    case 'examstats': return `Xem thống kê đề ${id} (${b.cls || (b.grade ? 'khối ' + b.grade : 'tất cả')})`;
+    case 'statsexport': return `Tải Excel thống kê đề ${id}`;
+    case 'trendexport': return 'Tải Excel xu hướng điểm';
     case 'get': return `Tải JSON đề ${id}`;
     case 'delete': return `Thử xóa đề ${id}`;
     case 'clear': return `Thử xóa bài nộp của đề ${id}`;
@@ -72,8 +73,8 @@ function headerRow(ws, cols) {
 const relevantExams = (exams, c) => exams.filter((e) => e.classCode === c.code || (!e.classCode && (!e.grade || e.grade === c.grade)));
 
 // Thống kê một đề trong một lớp: mỗi học sinh tính lần làm có điểm cao nhất.
-async function classStats(store, row, c) {
-  const stu = (await store.listUsers()).filter((u) => u.classCode === c.code && u.status !== 'pending');
+async function classStats(store, row, scope) {
+  const stu = scope.users, c = { code: scope.label, grade: scope.grade };
   const byKey = new Map(stu.map((u) => ['u:' + u.username, u]));
   const best = new Map(), cnt = new Map();
   for (const s of await store.listSubmissions(row.id)) {
@@ -91,6 +92,65 @@ async function classStats(store, row, c) {
   const median = n ? (n % 2 ? sc[(n - 1) / 2] : (sc[n / 2 - 1] + sc[n / 2]) / 2) : 0;
   return { exam: { id: row.id, title: row.title, maxScore: row.maxScore, questionCount: row.questionCount }, cls: { code: c.code, grade: c.grade },
     stats: { students: stu.length, submitted: n, notYet: stu.length - n, avg: r2(mean(sc)), max: n ? sc[n - 1] : 0, min: n ? sc[0] : 0, median: r2(median) }, hist, rows, notYet };
+}
+
+// Phạm vi thống kê: admin phụ chỉ trong một mã lớp được cấp; admin chính theo khối / mã lớp đang xem.
+async function scopeOf(store, isMain, mine, p) {
+  const users = (await store.listUsers()).filter((u) => u.status !== 'pending');
+  const exams = await store.listExams();
+  if (!isMain) {
+    const c = (mine || []).find((x) => x.code === String(p.cls || '').toUpperCase());
+    if (!c) return null;
+    return { users: users.filter((u) => u.classCode === c.code), label: c.code, grade: c.grade, exams: relevantExams(exams, c), allowed: (e) => relevantExams([e], c).length > 0 };
+  }
+  const g = Number(p.grade) || 0, cls = String(p.cls || '');
+  const real = g && cls && cls !== '*' ? cls.toUpperCase() : '';
+  const inScope = (u) => (!g || u.grade === g) && (!g || cls === '' || (cls === '*' ? !u.classCode : u.classCode === real));
+  const okE = (e) => (!g || !e.grade || e.grade === g) && (!real || !e.classCode || e.classCode === real);
+  return { users: users.filter(inScope), label: !g ? 'Tất cả' : real || (cls === '*' ? `Lớp ${g} · chung` : `Lớp ${g}`), grade: g || 0, exams: exams.filter(okE), allowed: () => true };
+}
+
+// Xu hướng điểm (thang 10) theo từng bài, theo thời gian: của cả nhóm và của từng học sinh (lần làm cao nhất).
+async function trendOf(store, scope) {
+  const byKey = new Map(scope.users.map((u) => ['u:' + u.username, u]));
+  const exams = [], per = new Map(scope.users.map((u) => [u.username, []]));
+  for (const e of scope.exams) {
+    const best = new Map(); let first = null;
+    for (const s of await store.listSubmissions(e.id)) {
+      if (!byKey.has(s.key)) continue;
+      if (!first || s.submittedAt < first) first = s.submittedAt;
+      const q = best.get(s.key); if (!q || s.score > q.score) best.set(s.key, s);
+    }
+    if (!best.size) continue;
+    const v = [...best.values()].map((s) => (s.score / s.maxScore) * 10);
+    exams.push({ id: e.id, title: e.title, date: first, n: best.size, avg: r2(mean(v)), max: r2(Math.max(...v)), min: r2(Math.min(...v)) });
+    for (const [k, s] of best) per.get(byKey.get(k).username).push({ examId: e.id, title: e.title, date: s.submittedAt, score: r2(s.score), maxScore: s.maxScore, scale10: r2((s.score / s.maxScore) * 10) });
+  }
+  exams.sort((a, b2) => a.date.localeCompare(b2.date));
+  const order = new Map(exams.map((e, i) => [e.id, i]));
+  const students = scope.users.map((u) => ({ name: u.name, username: u.displayName, points: per.get(u.username).sort((a, b2) => order.get(a.examId) - order.get(b2.examId)) }))
+    .sort((a, b2) => a.name.localeCompare(b2.name, 'vi'));
+  return { label: scope.label, grade: scope.grade, exams, students };
+}
+
+async function trendWorkbook(t) {
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Sinh học – Thầy Phạm Minh Kiên';
+  let ws = wb.addWorksheet('Điểm từng học sinh');
+  headerRow(ws, ['STT', 'Họ và tên', 'Tài khoản', ...t.exams.map((e, i) => `Bài ${i + 1}: ${e.title}`), 'TB các bài']);
+  const avgRow = ws.addRow(['', 'TRUNG BÌNH NHÓM', '', ...t.exams.map((e) => e.avg), r2(mean(t.exams.map((e) => e.avg)))]); avgRow.font = { bold: true };
+  t.students.forEach((s, i) => {
+    const m = new Map(s.points.map((p) => [p.examId, p.scale10]));
+    const vals = t.exams.map((e) => (m.has(e.id) ? m.get(e.id) : ''));
+    const got = vals.filter((x) => x !== '');
+    ws.addRow([i + 1, s.name, s.username, ...vals, got.length ? r2(mean(got)) : '']);
+  });
+  [6, 28, 20, ...t.exams.map(() => 22), 12].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  ws.addRow([]); ws.addRow(['Điểm quy về thang 10; ô trống là chưa nộp bài đó.']);
+  ws = wb.addWorksheet('Xu hướng nhóm');
+  headerRow(ws, ['Bài', 'Tên đề', 'Nộp đầu tiên', 'Số học sinh nộp', 'Điểm TB', 'Cao nhất', 'Thấp nhất']);
+  t.exams.forEach((e, i) => ws.addRow([i + 1, e.title, fmtTime(e.date), e.n, e.avg, e.max, e.min]));
+  [6, 44, 20, 16, 10, 10, 10].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
 async function classWorkbook(row, c, d, order) {
@@ -264,20 +324,32 @@ export default wrap(async (req, res) => {
       }
       return send(res, 200, { me: { name: who.name, displayName: row.displayName }, classes: out });
     }
-    case 'subresults': case 'subexport': {
-      if (isMain) return send(res, 403, { error: 'Trang này dành cho admin phụ.' });
-      const cls = String(b.cls || req.query?.cls || '').toUpperCase();
-      const c = mine.find((x) => x.code === cls);
-      if (!c) return send(res, 403, { error: 'Thầy chưa cấp mã lớp này cho em.' });
+    case 'examstats': case 'statsexport': {
+      const p = { ...(req.query || {}), ...b };
+      const scope = await scopeOf(store, isMain, mine, p);
+      if (!scope) return send(res, 403, { error: 'Thầy chưa cấp mã lớp này cho em.' });
       const row = await store.getExam(id);
-      if (!row || !relevantExams([{ ...row, ...row.exam, id: row.id, grade: row.exam?.grade ?? row.grade ?? null, classCode: row.exam?.classCode ?? row.classCode ?? null }], c).length) return send(res, 404, { error: 'Không thấy đề trong phạm vi lớp này.' });
-      const data = await classStats(store, row, c);
-      if (action === 'subresults') return send(res, 200, data);
+      if (!row) return send(res, 404, { error: 'Không thấy đề.' });
+      if (!scope.allowed(row)) return send(res, 404, { error: 'Không thấy đề trong phạm vi lớp này.' });
+      const data = await classStats(store, row, scope);
+      if (action === 'examstats') return send(res, 200, data);
       await flushLog(res, true);
-      const order = req.query?.order === 'asc' ? 'asc' : 'desc';
-      const buf = await classWorkbook(row, c, data, order);
+      const buf = await classWorkbook(row, data.cls, data, p.order === 'asc' ? 'asc' : 'desc');
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename="ket-qua-${row.id}-${c.code}.xlsx"`);
+      res.setHeader('Content-Disposition', `attachment; filename="thong-ke-${row.id}.xlsx"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(buf);
+    }
+    case 'trend': case 'trendexport': {
+      const p = { ...(req.query || {}), ...b };
+      const scope = await scopeOf(store, isMain, mine, p);
+      if (!scope) return send(res, 403, { error: 'Thầy chưa cấp mã lớp này cho em.' });
+      const t = await trendOf(store, scope);
+      if (action === 'trend') return send(res, 200, t);
+      await flushLog(res, true);
+      const buf = await trendWorkbook(t);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="xu-huong-diem.xlsx"');
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).send(buf);
     }
