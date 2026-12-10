@@ -4,7 +4,7 @@ import { validateExam } from '../lib/validate.js';
 import { checkPassword, makeToken, adminOf, hashPw, checkHash } from '../lib/auth.js';
 import { send as rawSend, body, wrap } from '../lib/http.js';
 import { sortExams } from './exams.js';
-import { decryptPw, normClass, validClass } from '../lib/user.js';
+import { decryptPw, encryptPw, pwEquals, normClass, validClass } from '../lib/user.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -165,7 +165,7 @@ export default wrap(async (req, res) => {
     if (un) {  // admin phụ
       const st0 = await getStore();
       const row = await st0.getAdmin(un);
-      const good = row && !row.disabled && checkHash(String(lb.password || ''), row.pwHash);
+      const good = row && !row.disabled && (row.pwEnc ? pwEquals(row.pwEnc, String(lb.password || '')) : checkHash(String(lb.password || ''), row.pwHash));
       try { await st0.addLog({ admin: un, action: 'login', detail: good ? 'Đăng nhập' : row?.disabled ? 'Đăng nhập bị chặn (tài khoản đã khóa)' : 'Đăng nhập sai tên hoặc mật khẩu', ok: !!good }); } catch {}
       if (!good) { await sleep(800); return send(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu admin.' }); }
       return send(res, 200, { token: makeToken('sub', un) });
@@ -295,19 +295,19 @@ export default wrap(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).send(buf);
     }
-    case 'listadmins': return send(res, 200, { admins: await store.listAdmins() });
+    case 'listadmins': return send(res, 200, { admins: (await store.listAdmins()).map(({ pwEnc, ...a }) => ({ ...a, password: pwEnc ? decryptPw(pwEnc) : '' })) });
     case 'createadmin': {
       const un = String(b.username || '').trim().toLowerCase(), pw = String(b.password || '');
       if (!/^[a-z0-9._-]{3,30}$/.test(un)) return send(res, 400, { error: 'Tên đăng nhập admin phụ: 3–30 ký tự, chữ không dấu, số và . _ -' });
       if (pw.length < 6 || pw.length > 60) return send(res, 400, { error: 'Mật khẩu admin phụ từ 6 đến 60 ký tự.' });
       const dn = String(b.displayName || '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 60) || un;
-      if (!(await store.createAdmin(un, dn, hashPw(pw)))) return send(res, 409, { error: 'Tên đăng nhập này đã có.' });
+      if (!(await store.createAdmin(un, dn, hashPw(pw), encryptPw(pw)))) return send(res, 409, { error: 'Tên đăng nhập này đã có.' });
       return send(res, 200, { ok: true });
     }
     case 'setadminpw': {
       const pw = String(b.password || '');
       if (pw.length < 6 || pw.length > 60) return send(res, 400, { error: 'Mật khẩu từ 6 đến 60 ký tự.' });
-      await store.setAdminPw(String(b.username || '').toLowerCase(), hashPw(pw)); return send(res, 200, { ok: true });
+      await store.setAdminPw(String(b.username || '').toLowerCase(), hashPw(pw), encryptPw(pw)); return send(res, 200, { ok: true });
     }
     case 'toggleadmin': await store.setAdminDisabled(String(b.username || '').toLowerCase(), b.disabled === true); return send(res, 200, { ok: true });
     case 'deleteadmin': await store.deleteAdmin(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
