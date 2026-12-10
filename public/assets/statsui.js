@@ -16,20 +16,29 @@ if (!document.getElementById('statsui-css')) {
 const head = (W, title, sub) => `<rect width="${W}" height="100%" fill="#fff"/><text x="${W / 2}" y="26" text-anchor="middle" font-family="${FONT}" font-size="17" font-weight="700" fill="${TX}">${esc(title)}</text>${sub ? `<text x="${W / 2}" y="46" text-anchor="middle" font-family="${FONT}" font-size="12.5" fill="${MUTE}">${esc(sub)}</text>` : ''}`;
 
 // Biểu đồ cột: số học sinh theo từng khoảng điểm 0–10.
-export function chartBar(hist, title, sub) {
+// Làm tròn điểm thang 10 tới bội số của `step` (quy tắc thông thường: đúng nửa bước thì lên) rồi đếm học sinh ở từng mức.
+export const roundTo = (x, step) => Math.min(10, Math.floor(x / step + 0.5 + 1e-9) * step);
+export function bucket(rows, step) {
+  const counts = Array(Math.round(10 / step) + 1).fill(0);
+  rows.forEach((r) => { counts[Math.round(roundTo(r.raw10 ?? r.scale10, step) / step)]++; });
+  return counts;
+}
+export function chartBar(hist, bstep, title, sub) {
   const W = 720, H = 360, L = 56, R = 18, T = 66, B = 56, pw = W - L - R, ph = H - T - B;
   const mx = Math.max(1, ...hist), step = mx <= 5 ? 1 : mx <= 10 ? 2 : Math.ceil(mx / 5), top = Math.ceil(mx / step) * step;
   let g = '';
   for (let v = 0; v <= top; v += step) { const y = T + ph - (v / top) * ph; g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="${GRID}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end" font-family="${FONT}" font-size="12" fill="${MUTE}">${v}</text>`; }
-  const bw = pw / 10;
+  const bw = pw / hist.length, per = Math.round(1 / bstep), fs = bstep >= 1 ? 13 : bstep >= 0.5 ? 12 : 10.5;
   hist.forEach((v, i) => {
-    const h = (v / top) * ph, x = L + i * bw + bw * 0.14, w = bw * 0.72, y = T + ph - h;
-    g += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, v ? 2 : 0)}" rx="5" fill="${G2}"/>`;
-    if (v) g += `<text x="${x + w / 2}" y="${y - 6}" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="700" fill="${TX}">${v}</text>`;
-    g += `<text x="${x + w / 2}" y="${T + ph + 18}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="${MUTE}">${i === 9 ? '9–10' : `${i}–${i + 1}`}</text>`;
+    const h = (v / top) * ph, x = L + i * bw + bw * (bstep < 0.5 ? 0.1 : 0.14), w = bw * (bstep < 0.5 ? 0.8 : 0.72), y = T + ph - h;
+    g += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(h, v ? 2 : 0)}" rx="${bstep < 0.5 ? 2.5 : 5}" fill="${G2}"/>`;
+    if (v) g += `<text x="${x + w / 2}" y="${y - 5}" text-anchor="middle" font-family="${FONT}" font-size="${fs}" font-weight="700" fill="${TX}">${v}</text>`;
+    const lab = bstep >= 1 || i % (bstep >= 0.5 ? 2 : per) === 0;   // 0,25: nhãn mỗi điểm nguyên; 0,5: mỗi 1; 1: mọi cột
+    if (lab) g += `<text x="${x + w / 2}" y="${T + ph + 18}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="${MUTE}">${num(i * bstep)}</text>`;
+    else g += `<line x1="${x + w / 2}" x2="${x + w / 2}" y1="${T + ph}" y2="${T + ph + 4}" stroke="${G}"/>`;
   });
   return `<svg class="sv" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(title)}">${head(W, title, sub)}${g}<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="${G}" stroke-width="1.5"/>
-    <text x="${W / 2}" y="${H - 10}" text-anchor="middle" font-family="${FONT}" font-size="12.5" fill="${MUTE}">Điểm (thang 10)</text>
+    <text x="${W / 2}" y="${H - 10}" text-anchor="middle" font-family="${FONT}" font-size="12.5" fill="${MUTE}">Điểm sau làm tròn (bước ${num(bstep)}, thang 10)</text>
     <text transform="translate(14 ${T + ph / 2}) rotate(-90)" text-anchor="middle" font-family="${FONT}" font-size="12.5" fill="${MUTE}">Số học sinh</text></svg>`;
 }
 
@@ -63,7 +72,7 @@ export function savePng(svgEl, filename) {
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
 }
-const fig = (svg, name) => `<div class="card"><div data-fig="${esc(name)}">${svg}</div><div style="margin-top:8px"><button class="btn sm ghost" data-png>Tải ảnh biểu đồ (PNG)</button></div></div>`;
+const fig = (svg, name, pre = '', post = '') => `<div class="card">${pre}<div data-fig="${esc(name)}">${svg}</div><div style="margin-top:8px"><button class="btn sm ghost" data-png>Tải ảnh biểu đồ (PNG)</button></div>${post}</div>`;
 function wire(el) { el.querySelectorAll('[data-png]').forEach((b) => (b.onclick = () => { const f = b.closest('.card').querySelector('[data-fig]'); savePng(f.querySelector('svg'), f.dataset.fig + '.png'); })); }
 const tile = (v, l) => `<div class="stat"><b>${v}</b>${l}</div>`;
 const slug = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 50) || 'bieu-do';
@@ -73,7 +82,7 @@ export function renderExam(el, d, o) {
   const s = d.stats, rows = o.order === 'asc' ? [...d.rows].reverse() : d.rows, scope = d.cls.code;
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2 style="margin:0">${esc(d.exam.title)}</h2><div class="note">${esc(scope)} · mỗi học sinh tính lần làm cao nhất</div></div><button class="btn ghost" data-back>← Quay lại</button></div>
     <div class="stats">${tile(s.submitted + ' / ' + s.students, 'đã nộp')}${tile(s.notYet, 'chưa nộp')}${tile(num(s.avg), 'điểm trung bình')}${tile(num(s.median), 'trung vị')}${tile(num(s.max), 'cao nhất')}${tile(num(s.min), 'thấp nhất')}</div>
-    ${s.submitted ? fig(chartBar(d.hist, 'Phân phối điểm · ' + d.exam.title, `${scope} · ${s.submitted} học sinh đã nộp · thang 10`), 'phan-phoi-diem-' + slug(d.exam.id + '-' + scope)) : '<div class="card empty">Chưa có học sinh nào nộp bài.</div>'}
+    ${s.submitted ? fig(chartBar(bucket(d.rows, o.step), o.step, 'Phân phối điểm · ' + d.exam.title, `${scope} · ${s.submitted} học sinh đã nộp · làm tròn bước ${num(o.step)}`), 'phan-phoi-diem-' + slug(d.exam.id + '-' + scope), `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>Làm tròn điểm:</b>${[1, 0.5, 0.25].map((x) => `<button class="btn sm ${o.step === x ? '' : 'ghost'}" data-step="${x}">bước ${num(x)}</button>`).join('')}</div>`, `<p class="note" style="margin:8px 0 0">Quy tắc làm tròn thông thường: đúng nửa bước trở lên thì làm tròn lên. Ví dụ bước 1: 8,49 → 8 còn 8,5 → 9; bước 0,25: 8,12 → 8 còn 8,13 → 8,25.</p>`) : '<div class="card empty">Chưa có học sinh nào nộp bài.</div>'}
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h3 style="margin:0">Bảng xếp hạng (${d.rows.length})</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ${o.order === 'desc' ? '' : 'ghost'}" data-o="desc">Cao → thấp</button><button class="btn sm ${o.order === 'asc' ? '' : 'ghost'}" data-o="asc">Thấp → cao</button><button class="btn sm" data-xl>Tải Excel</button></div></div>
       <p class="note" style="margin:6px 0 0">Bấm vào tên học sinh để xem biến động điểm theo thời gian.</p>
@@ -82,6 +91,7 @@ export function renderExam(el, d, o) {
     <div class="card"><h3 style="margin-top:0">Chưa nộp bài (${d.notYet.length})</h3>${d.notYet.length ? `<div class="scroll"><table class="res"><thead><tr><th>STT</th><th>Họ và tên</th><th>Tài khoản</th></tr></thead><tbody>${d.notYet.map((u, i) => `<tr><td>${i + 1}</td><td><button class="lk" data-st="${esc(u.username)}">${esc(u.name)}</button></td><td>${esc(u.username)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Tất cả học sinh đã duyệt đều đã nộp.</p>'}</div>`;
   el.querySelector('[data-back]').onclick = o.onBack;
   el.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => o.onOrder(b.dataset.o)));
+  el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => o.onStep(Number(b.dataset.step))));
   el.querySelector('[data-xl]').onclick = (ev) => o.onExcel(ev.target);
   el.querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => o.onStudent(b.dataset.st)));
   wire(el);

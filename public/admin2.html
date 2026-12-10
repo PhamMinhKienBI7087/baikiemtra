@@ -29,7 +29,7 @@ function download(blob, name) { const a = document.createElement('a'); a.href = 
 const fmtT = (iso) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
 const STT = { open: 'Đang mở', locked: 'Đang khóa', draft: 'Nháp' };
 
-let data = null, cur = { cls: '', sec: 'exams' }, order = 'desc';
+let data = null, cur = { cls: '', sec: 'exams' }, order = 'desc', step = 0.25;
 
 function loginView(msg = '') {
   app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập admin phụ</h2>
@@ -104,7 +104,7 @@ async function stats(id) {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
   let d;
   try { d = await post('examstats', { cls: cur.cls }, '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = home; return; }
-  renderExam(app, d, { order, onBack: home, onOrder: (o) => { order = o; stats(id); }, onStudent: (u) => student(u, () => stats(id)), onExcel: (b) => xl(b, 'statsexport', `&id=${encodeURIComponent(id)}&order=${order}`, `thong-ke-${id}-${cur.cls}.xlsx`) });
+  renderExam(app, d, { order, step, onStep: (x) => { step = x; stats(id); }, onBack: home, onOrder: (o) => { order = o; stats(id); }, onStudent: (u) => student(u, () => stats(id)), onExcel: (b) => xl(b, 'statsexport', `&id=${encodeURIComponent(id)}&order=${order}`, `thong-ke-${id}-${cur.cls}.xlsx`) });
 }
 
 token ? start() : loginView();

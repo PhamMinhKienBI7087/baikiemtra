@@ -82,16 +82,14 @@ async function classStats(store, row, scope) {
     cnt.set(s.key, (cnt.get(s.key) || 0) + 1);
     const p = best.get(s.key); if (!p || s.score > p.score) best.set(s.key, s);
   }
-  const rows = [...best.entries()].map(([k, s]) => ({ name: byKey.get(k).name, username: byKey.get(k).displayName, score: r2(s.score), maxScore: s.maxScore, scale10: r2((s.score / s.maxScore) * 10), attempts: cnt.get(k), submittedAt: s.submittedAt }));
+  const rows = [...best.entries()].map(([k, s]) => ({ name: byKey.get(k).name, username: byKey.get(k).displayName, score: r2(s.score), maxScore: s.maxScore, scale10: r2((s.score / s.maxScore) * 10), raw10: Math.round((s.score / s.maxScore) * 1e5) / 1e4, attempts: cnt.get(k), submittedAt: s.submittedAt }));
   rows.sort((a, b2) => b2.score - a.score || a.name.localeCompare(b2.name, 'vi'));
   rows.forEach((r, i) => { r.rank = i > 0 && r.score === rows[i - 1].score ? rows[i - 1].rank : i + 1; });
   const notYet = stu.filter((u) => !best.has('u:' + u.username)).map((u) => ({ name: u.name, username: u.displayName })).sort((a, b2) => a.name.localeCompare(b2.name, 'vi'));
-  const hist = Array(10).fill(0);
-  rows.forEach((r) => { hist[Math.min(9, Math.floor(r.scale10))]++; });
   const sc = rows.map((r) => r.score).sort((a, b2) => a - b2), n = sc.length;
   const median = n ? (n % 2 ? sc[(n - 1) / 2] : (sc[n / 2 - 1] + sc[n / 2]) / 2) : 0;
   return { exam: { id: row.id, title: row.title, maxScore: row.maxScore, questionCount: row.questionCount }, cls: { code: c.code, grade: c.grade },
-    stats: { students: stu.length, submitted: n, notYet: stu.length - n, avg: r2(mean(sc)), max: n ? sc[n - 1] : 0, min: n ? sc[0] : 0, median: r2(median) }, hist, rows, notYet };
+    stats: { students: stu.length, submitted: n, notYet: stu.length - n, avg: r2(mean(sc)), max: n ? sc[n - 1] : 0, min: n ? sc[0] : 0, median: r2(median) }, rows, notYet };
 }
 
 // Phạm vi thống kê: admin phụ chỉ trong một mã lớp được cấp; admin chính theo khối / mã lớp đang xem.
@@ -153,6 +151,14 @@ async function trendWorkbook(t) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+// Làm tròn điểm (thang 10) tới bội số của `step` theo quy tắc thông thường (đúng nửa bước thì làm tròn lên), rồi đếm số học sinh ở từng mức.
+const roundTo = (x, step) => Math.min(10, Math.floor(x / step + 0.5 + 1e-9) * step);
+function bucket(rows, step) {
+  const k = Math.round(10 / step), counts = Array(k + 1).fill(0);
+  rows.forEach((r) => { counts[Math.round(roundTo(r.raw10, step) / step)]++; });
+  return counts;
+}
+
 async function classWorkbook(row, c, d, order) {
   const wb = new ExcelJS.Workbook(); wb.creator = 'Sinh học – Thầy Phạm Minh Kiên';
   let ws = wb.addWorksheet('Xếp hạng');
@@ -161,9 +167,15 @@ async function classWorkbook(row, c, d, order) {
   list.forEach((r, i) => ws.addRow([i + 1, r.rank, r.name, r.username, r.score, r.maxScore, r.scale10, r.attempts, fmtTime(r.submittedAt)]));
   [6, 8, 28, 22, 9, 12, 14, 11, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   ws = wb.addWorksheet('Phân phối điểm');
-  headerRow(ws, ['Khoảng điểm (thang 10)', 'Số học sinh', 'Tỉ lệ', '']);
-  d.hist.forEach((v, i) => { const r = ws.addRow([i === 9 ? '9 – 10' : `${i} – dưới ${i + 1}`, v, d.stats.submitted ? v / d.stats.submitted : 0, '█'.repeat(v)]); r.getCell(3).numFmt = '0%'; });
-  [24, 14, 10, 50].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  // Ba bảng cạnh nhau: làm tròn bước 0,25 / 0,5 / 1. Điểm thang 10, làm tròn theo quy tắc thông thường (đúng nửa bước thì lên).
+  [[0.25, 1], [0.5, 5], [1, 9]].forEach(([step, col]) => {
+    const counts = bucket(d.rows, step), h = ws.getRow(1);
+    [`Điểm làm tròn ${String(step).replace('.', ',')}`, 'Số học sinh', 'Tỉ lệ'].forEach((t, j) => { const cell = h.getCell(col + j); cell.value = t; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREEN } }; cell.alignment = { horizontal: 'center', wrapText: true }; });
+    counts.forEach((v, i) => { const r = ws.getRow(2 + i); r.getCell(col).value = i * step; r.getCell(col + 1).value = v; r.getCell(col + 2).value = d.stats.submitted ? v / d.stats.submitted : 0; r.getCell(col + 2).numFmt = '0%'; });
+    [14, 12, 9].forEach((w, j) => (ws.getColumn(col + j).width = w));
+  });
+  ws.getColumn(4).width = 3; ws.getColumn(8).width = 3;
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
   ws = wb.addWorksheet('Chưa nộp');
   headerRow(ws, ['STT', 'Họ và tên', 'Tài khoản']);
   d.notYet.forEach((u, i) => ws.addRow([i + 1, u.name, u.username]));

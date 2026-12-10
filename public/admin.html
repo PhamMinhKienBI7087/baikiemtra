@@ -124,7 +124,7 @@ function card(e) {
 }
 
 // ---- Biểu đồ & thống kê (theo khối / mã lớp đang xem) ----
-let chartOrder = 'desc';
+let chartOrder = 'desc', chartStep = 0.25;
 const scopeP = () => ({ grade: view.grade > 0 ? view.grade : 0, cls: view.grade > 0 ? view.cls : '' });
 const scopeQs = () => `&grade=${scopeP().grade}&cls=${encodeURIComponent(scopeP().cls)}`;
 async function chartsView() {
@@ -142,7 +142,7 @@ async function statsView(id) {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
   let d;
   try { d = await post('examstats', scopeP(), '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => dash(false); return; }
-  renderExam(app, d, { order: chartOrder, onBack: () => dash(false), onOrder: (o) => { chartOrder = o; statsView(id); }, onStudent: (u) => studentView(u, () => statsView(id)),
+  renderExam(app, d, { order: chartOrder, step: chartStep, onStep: (x) => { chartStep = x; statsView(id); }, onBack: () => dash(false), onOrder: (o) => { chartOrder = o; statsView(id); }, onStudent: (u) => studentView(u, () => statsView(id)),
     onExcel: async (b) => { b.disabled = true; try { const r = await A('statsexport', {}, `&id=${encodeURIComponent(id)}&order=${chartOrder}${scopeQs()}`); download(await r.blob(), `thong-ke-${id}.xlsx`); } catch (e) { alert(e.message); } b.disabled = false; } });
 }
 
