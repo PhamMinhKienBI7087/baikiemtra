@@ -214,7 +214,8 @@ export default wrap(async (req, res) => {
       await store.deleteUser(String(b.username || '').toLowerCase()); return send(res, 200, { ok: true });
     }
     case 'exportusers': {
-      const buf = await usersWorkbook(await store.listUsers());
+      const g = Number(req.query?.grade), cls = String(req.query?.cls || '');
+      const buf = await usersWorkbook((await store.listUsers()).filter((u) => (!g || u.grade === g) && (g ? (cls === '' || (cls === '*' ? !u.classCode : u.classCode === cls)) : true)));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', 'attachment; filename="tai-khoan-hoc-sinh.xlsx"');
       res.setHeader('Cache-Control', 'no-store');
