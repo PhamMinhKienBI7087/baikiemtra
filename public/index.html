@@ -39,7 +39,7 @@ function authView(mode = 'login', msg = '') {
   }
   const reg = mode === 'register';
   authBox.innerHTML = `<form class="card" id="af"><h2>${reg ? 'Đăng ký tài khoản' : 'Đăng nhập'}</h2>
-    <p class="note" style="margin-bottom:12px">${reg ? 'Em đăng ký một lần, dùng được ngay. Mật khẩu em tự đặt; <b>đừng dùng mật khẩu của email hay mạng xã hội</b>. Thầy sẽ đọc lại mật khẩu cho em khi em quên.' : 'Đăng nhập để thấy bài kiểm tra của khối lớp em.'}</p>
+    <p class="note" style="margin-bottom:12px">${reg ? 'Em đăng ký một lần, dùng được ngay.' : 'Đăng nhập để thấy bài kiểm tra của khối lớp em.'}</p>
     <div class="grid2">
       <div><label class="f" for="u">Tên đăng nhập *</label><input type="text" id="u" autocomplete="username" maxlength="40" autocapitalize="off" spellcheck="false"></div>
       <div><label class="f" for="p">Mật khẩu *</label><input type="text" id="p" autocomplete="${reg ? 'new-password' : 'current-password'}" maxlength="40" autocapitalize="off" spellcheck="false"></div>
