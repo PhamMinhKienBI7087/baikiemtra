@@ -31,6 +31,27 @@ const STT = { open: 'Đang mở', locked: 'Đang khóa', draft: 'Nháp' };
 
 let data = null, cur = { cls: '', sec: 'exams' }, order = 'desc', step = 0.25;
 
+// ---- Điều hướng nhiều màn hình bằng địa chỉ (#/...): nút Back / Forward của trình duyệt chạy đúng, có thể tải lại hoặc gửi link từng màn hình ----
+const enc = encodeURIComponent;
+const homeHash = (sec) => `#/?c=${enc(cur.cls)}&s=${sec || cur.sec}`;
+const examHash = (id) => `#/de/${enc(id)}?c=${enc(cur.cls)}`;
+const studentHash = (u) => `#/hoc-sinh/${enc(u)}?c=${enc(cur.cls)}`;
+const idx = () => (history.state && history.state.i) || 0;
+const nav = (h) => { if (location.hash === h) return route(); history.pushState({ i: idx() + 1 }, '', h); route(); };
+const go = (h) => { history.replaceState({ i: idx() }, '', h); route(); };
+const goBack = (fallback) => { if (idx() > 0) history.back(); else go(fallback); };
+function route() {
+  if (!token || !data) return;
+  if (!location.hash) history.replaceState(history.state, '', location.pathname + location.search + homeHash('exams'));   // màn hình đầu tiên cũng có địa chỉ riêng
+  const [path, qs = ''] = (location.hash.slice(1) || '/').split('?'), q = new URLSearchParams(qs), seg = path.split('/').filter(Boolean).map(decodeURIComponent);
+  const c = (q.get('c') || '').toUpperCase(); if (data.classes.some((x) => x.code === c)) cur.cls = c;
+  cur.sec = ['exams', 'students', 'pending'].includes(q.get('s')) ? q.get('s') : 'exams';
+  if (seg[0] === 'de') return stats(seg[1]);
+  if (seg[0] === 'hoc-sinh') return student(seg[1], () => goBack(homeHash('students')));
+  home();
+}
+window.addEventListener('popstate', route);
+
 function loginView(msg = '') {
   app.innerHTML = `<form class="card" id="lg" style="max-width:420px;margin:30px auto"><h2>Đăng nhập admin phụ</h2>
     <p class="lead">Tên đăng nhập và mật khẩu do thầy cấp.</p>
@@ -56,7 +77,7 @@ async function start() {
     data = await A('subhome');
   } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn hoặc tài khoản đã bị khóa, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
   if (!data.classes.some((c) => c.code === cur.cls)) cur.cls = data.classes[0]?.code || '';
-  home();
+  route();
 }
 
 function home() {
@@ -82,9 +103,9 @@ function home() {
   app.innerHTML = top + `<p class="lead" style="margin:6px 0">Em chỉ xem được các mã lớp thầy đã cấp. Chọn mã lớp:</p><div class="tabs">${tabs}</div><div class="tabs">${secs}</div>` + body;
   document.getElementById('lo').onclick = logout;
   if (cur.sec === 'students') loadTrend();
-  app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { cur.cls = b.dataset.c; home(); }));
-  app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { cur.sec = b.dataset.s; home(); }));
-  app.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => stats(b.dataset.e)));
+  app.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { cur.cls = b.dataset.c; nav(homeHash()); }));
+  app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { cur.sec = b.dataset.s; nav(homeHash()); }));
+  app.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => nav(examHash(b.dataset.e))));
   app.querySelectorAll('[data-ap]').forEach((b) => (b.onclick = async () => { try { await post('approveuser', { username: b.dataset.ap }); toast('Đã duyệt'); data = await A('subhome'); home(); } catch (e) { alert(e.message); } }));
   const ap = document.getElementById('apall'); if (ap) ap.onclick = async () => { try { const r = await post('approveall', { grade: c.grade, cls: c.code }); toast(`Đã duyệt ${r.approved} học sinh`); data = await A('subhome'); home(); } catch (e) { alert(e.message); } };
 }
@@ -92,7 +113,7 @@ function home() {
 const getTrend = () => post('trend', { cls: cur.cls });
 async function loadTrend() {
   const box = document.getElementById('trendbox'); if (!box) return;
-  try { const t = await getTrend(); if (!document.getElementById('trendbox')) return; renderTrend(box, t, { onStudent: (u) => student(u, home), onExcel: (b) => xl(b, 'trendexport', '', 'xu-huong-diem.xlsx') }); }
+  try { const t = await getTrend(); if (!document.getElementById('trendbox')) return; renderTrend(box, t, { onStudent: (u) => nav(studentHash(u)), onExcel: (b) => xl(b, 'trendexport', '', 'xu-huong-diem.xlsx') }); }
   catch (e) { box.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; }
 }
 async function xl(btn, action, qs, name) { btn.disabled = true; try { const r = await A(action, {}, `&cls=${encodeURIComponent(cur.cls)}${qs}`); download(await r.blob(), name); } catch (e) { alert(e.message); } btn.disabled = false; }
@@ -103,8 +124,8 @@ async function student(username, back) {
 async function stats(id) {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
   let d;
-  try { d = await post('examstats', { cls: cur.cls }, '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = home; return; }
-  renderExam(app, d, { order, step, onStep: (x) => { step = x; stats(id); }, onBack: home, onOrder: (o) => { order = o; stats(id); }, onStudent: (u) => student(u, () => stats(id)), onExcel: (b) => xl(b, 'statsexport', `&id=${encodeURIComponent(id)}&order=${order}`, `thong-ke-${id}-${cur.cls}.xlsx`) });
+  try { d = await post('examstats', { cls: cur.cls }, '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => goBack(homeHash('exams')); return; }
+  renderExam(app, d, { order, step, onStep: (x) => { step = x; stats(id); }, onBack: () => goBack(homeHash('exams')), onOrder: (o) => { order = o; stats(id); }, onStudent: (u) => nav(studentHash(u)), onExcel: (b) => xl(b, 'statsexport', `&id=${encodeURIComponent(id)}&order=${order}`, `thong-ke-${id}-${cur.cls}.xlsx`) });
 }
 
 token ? start() : loginView();

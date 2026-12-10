@@ -31,12 +31,36 @@ function loginView(msg = '') {
   document.getElementById('lg').onsubmit = async (e) => {
     e.preventDefault();
     try { const r = await api('/api/admin?action=login', { method: 'POST', body: { password: document.getElementById('pw').value } });
-      token = r.token; store.sset('bkt_admin', token); dash(); }
+      token = r.token; store.sset('bkt_admin', token); dataLoaded = false; route(); }
     catch (er) { loginView(er.message); }
   };
 }
 
-let classes = [], allExams = [], allUsers = [], meInfo = { role: 'main', name: '' }, page = 'main';
+let classes = [], allExams = [], allUsers = [], meInfo = { role: 'main', name: '' }, page = 'main', dataLoaded = false;
+
+// ---- Điều hướng nhiều màn hình bằng địa chỉ (#/...): nút Back / Forward của trình duyệt chạy đúng, có thể tải lại hoặc gửi link từng màn hình ----
+const enc = encodeURIComponent;
+const vh = () => `g=${view.grade}&c=${enc(view.cls)}&s=${view.sec}`;
+const dashHash = (sec) => `#/?g=${view.grade}&c=${enc(view.cls)}&s=${sec || view.sec}`;
+const studentHash = (u) => `#/hoc-sinh/${enc(u)}?${vh()}`;
+const idx = () => (history.state && history.state.i) || 0;
+const nav = (h) => { if (location.hash === h) return route(); history.pushState({ i: idx() + 1 }, '', h); route(); };
+const go = (h) => { history.replaceState({ i: idx() }, '', h); route(); };
+const goBack = (fallback) => { if (idx() > 0) history.back(); else go(fallback); };
+const relogin = () => { store.sdel('bkt_admin'); token = ''; loginView('Phiên hết hạn, đăng nhập lại.'); };
+async function route() {
+  if (!token) return;
+  if (!location.hash) history.replaceState(history.state, '', location.pathname + location.search + dashHash());   // màn hình đầu tiên cũng có địa chỉ riêng
+  const [path, qs = ''] = (location.hash.slice(1) || '/').split('?'), q = new URLSearchParams(qs), seg = path.split('/').filter(Boolean).map(decodeURIComponent);
+  if (q.has('g')) { const g = Number(q.get('g')); if ([-1, 10, 11, 12].includes(g)) view.grade = g; view.cls = q.get('c') || ''; if (['exams', 'users', 'pending', 'charts'].includes(q.get('s'))) view.sec = q.get('s'); saveView(); }
+  page = seg[0] === 'admin-phu' ? 'admins' : 'main';
+  if (seg[0] === 'de' && seg[2] === 'bieu-do') return statsView(seg[1]);
+  if (seg[0] === 'hoc-sinh') return studentView(seg[1], () => goBack(dashHash('charts')));
+  await dash(!dataLoaded);
+  if (seg[0] === 'them-de') addView();
+  else if (seg[0] === 'de' && seg[2] === 'ket-qua') resultsView(seg[1]).catch((e) => alert(e.message));
+}
+window.addEventListener('popstate', route);
 const isMain = () => meInfo.role === 'main';
 let view = { grade: -1, cls: '', sec: 'exams' };
 const isPend = (u) => u.status === 'pending';
@@ -49,7 +73,7 @@ const gname = () => (view.grade < 0 ? 'Tất cả' : 'Lớp ' + view.grade) + (v
 
 async function loadAll() {
   const [r, u] = await Promise.all([A('list'), A('users')]);
-  allExams = r.exams; classes = r.classes || []; allUsers = u.users; meInfo = r.me || meInfo;
+  allExams = r.exams; classes = r.classes || []; allUsers = u.users; meInfo = r.me || meInfo; dataLoaded = true;
 }
 
 async function dash(refetch = true) {
@@ -84,11 +108,11 @@ async function dash(refetch = true) {
     <p class="lead" style="margin:0 0 8px">Đang xem: <b>${esc(gname())}</b>.</p>
     <div id="sec"></div><div id="panel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
-  document.getElementById('add').onclick = addView;
-  const am = document.getElementById('adm'); if (am) am.onclick = () => { page = 'admins'; dash(false); };
-  app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { view.grade = Number(b.dataset.tab); view.cls = ''; saveView(); dash(false); }));
-  app.querySelectorAll('[data-sec]').forEach((b) => (b.onclick = () => { view.sec = b.dataset.sec; saveView(); dash(false); }));
-  const cs = document.getElementById('clsel'); if (cs) cs.onchange = () => { view.cls = cs.value; saveView(); dash(false); };
+  document.getElementById('add').onclick = () => nav('#/them-de?' + vh());
+  const am = document.getElementById('adm'); if (am) am.onclick = () => nav('#/admin-phu?' + vh());
+  app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { view.grade = Number(b.dataset.tab); view.cls = ''; saveView(); nav(dashHash()); }));
+  app.querySelectorAll('[data-sec]').forEach((b) => (b.onclick = () => { view.sec = b.dataset.sec; saveView(); nav(dashHash()); }));
+  const cs = document.getElementById('clsel'); if (cs) cs.onchange = () => { view.cls = cs.value; saveView(); nav(dashHash()); };
   const ac = document.getElementById('addcls'); if (ac) ac.onclick = async () => { const c = prompt(`Thêm mã lớp mới cho khối ${view.grade} (chữ không dấu, số, . _ - ; ví dụ 12A1 hoặc LTD-K12):`); if (!c || !c.trim()) return; try { const r = await post('addclass', { grade: view.grade, code: c }); view.cls = r.code; saveView(); toast('Đã thêm mã lớp ' + r.code); dash(); } catch (e) { alert(e.message); } };
   const dc = document.getElementById('delcls'); if (dc) dc.onclick = async () => { if (!confirm(`Xóa mã lớp ${view.cls}? Các đề đang gán mã này sẽ thành đề chung cả khối; học sinh đã đăng ký mã này vẫn giữ mã cũ (thầy đổi ở danh sách học sinh).`)) return; try { await post('delclass', { code: view.cls }); view.cls = ''; saveView(); toast('Đã xóa mã lớp'); dash(); } catch (e) { alert(e.message); } };
   if (view.sec === 'charts') return chartsView();
@@ -131,18 +155,18 @@ async function chartsView() {
   const box = document.getElementById('sec'); box.innerHTML = '<div class="card empty">Đang tải biểu đồ…</div>';
   try {
     const t = await post('trend', scopeP());
-    renderTrend(box, t, { onStudent: (u) => studentView(u, () => dash(false)), onExcel: async (b) => { b.disabled = true; try { const r = await A('trendexport', {}, scopeQs()); download(await r.blob(), 'xu-huong-diem.xlsx'); } catch (e) { alert(e.message); } b.disabled = false; } });
+    renderTrend(box, t, { onStudent: (u) => nav(studentHash(u)), onExcel: async (b) => { b.disabled = true; try { const r = await A('trendexport', {}, scopeQs()); download(await r.blob(), 'xu-huong-diem.xlsx'); } catch (e) { alert(e.message); } b.disabled = false; } });
   } catch (e) { box.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; }
 }
 async function studentView(username, back) {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
-  try { renderStudent(app, await post('trend', scopeP()), username, { onBack: back }); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = back; }
+  try { renderStudent(app, await post('trend', scopeP()), username, { onBack: back }); } catch (e) { if (e.status === 401) return relogin(); app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = back; }
 }
 async function statsView(id) {
   app.innerHTML = '<div class="card empty">Đang tải…</div>';
   let d;
-  try { d = await post('examstats', scopeP(), '&id=' + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => dash(false); return; }
-  renderExam(app, d, { order: chartOrder, step: chartStep, onStep: (x) => { chartStep = x; statsView(id); }, onBack: () => dash(false), onOrder: (o) => { chartOrder = o; statsView(id); }, onStudent: (u) => studentView(u, () => statsView(id)),
+  try { d = await post('examstats', scopeP(), '&id=' + encodeURIComponent(id)); } catch (e) { if (e.status === 401) return relogin(); app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p><button class="btn" id="bk">← Quay lại</button></div>`; document.getElementById('bk').onclick = () => goBack(dashHash('exams')); return; }
+  renderExam(app, d, { order: chartOrder, step: chartStep, onStep: (x) => { chartStep = x; statsView(id); }, onBack: () => goBack(dashHash('exams')), onOrder: (o) => { chartOrder = o; statsView(id); }, onStudent: (u) => nav(studentHash(u)),
     onExcel: async (b) => { b.disabled = true; try { const r = await A('statsexport', {}, `&id=${encodeURIComponent(id)}&order=${chartOrder}${scopeQs()}`); download(await r.blob(), `thong-ke-${id}.xlsx`); } catch (e) { alert(e.message); } b.disabled = false; } });
 }
 
@@ -155,8 +179,8 @@ async function act(kind, id, btn) {
     if (kind === 'pin') { await post('pin', { id }); toast('Đã đưa lên đầu'); return dash(); }
     if (kind === 'excel') { btn.disabled = true; const r = await A('export', {}, '&id=' + encodeURIComponent(id)); download(await r.blob(), `ket-qua-${id}.xlsx`); btn.disabled = false; return; }
     if (kind === 'json') { const { exam } = await A('get', {}, '&id=' + encodeURIComponent(id)); return download(new Blob([JSON.stringify(exam, null, 2)], { type: 'application/json' }), `${id}.json`); }
-    if (kind === 'results') return resultsView(id);
-    if (kind === 'stats') return statsView(id);
+    if (kind === 'results') return nav(`#/de/${enc(id)}/ket-qua?${vh()}`);
+    if (kind === 'stats') return nav(`#/de/${enc(id)}/bieu-do?${vh()}`);
     if (kind === 'clear') { if (!confirm('Xóa TOÀN BỘ bài nộp của đề này? Không khôi phục được.')) return; await post('clear', { id }); toast('Đã xóa bài nộp'); return dash(); }
     if (kind === 'del') { if (!confirm('Xóa đề này và toàn bộ bài nộp? Không khôi phục được.')) return; await post('delete', { id }); toast('Đã xóa đề'); return dash(); }
   } catch (e) { if (btn) btn.disabled = false; alert(e.message); }
@@ -227,7 +251,7 @@ async function adminsView() {
       <div class="scroll"><table class="res"><thead><tr><th>Thời gian</th><th>Admin</th><th>Việc đã làm</th><th>Kết quả</th></tr></thead><tbody>
       ${shown.map((l) => `<tr><td style="white-space:nowrap">${fmtT(l.at)}</td><td>${esc(l.admin)}</td><td>${esc(l.detail)}</td><td>${l.ok ? '<span style="color:#166534">✔ Thành công</span>' : '<span style="color:#b91c1c">✖ Lỗi/bị chặn</span>' + (l.err ? '<br><small>' + esc(l.err) + '</small>' : '')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Chưa có hoạt động nào.</td></tr>'}
       </tbody></table></div></div>`;
-  document.getElementById('bk').onclick = () => { page = 'main'; dash(false); };
+  document.getElementById('bk').onclick = () => goBack(dashHash());
   document.getElementById('lr').onclick = adminsView;
   document.getElementById('lf').onchange = (e) => { logFilter = e.target.value; adminsView(); };
   document.getElementById('mk').onclick = async () => { try { await post('createadmin', { username: document.getElementById('na').value, displayName: document.getElementById('nn').value, password: document.getElementById('np').value }); toast('Đã tạo admin phụ'); adminsView(); } catch (e) { document.getElementById('aerr2').textContent = e.message; } };
@@ -246,19 +270,19 @@ function addView() {
     <textarea id="json" placeholder='{ "title": "...", "questions": [ ... ] }'></textarea>
     <label style="display:block;margin:10px 0"><input type="checkbox" id="rep"> Ghi đè nếu đã có đề trùng id (giữ nguyên các bài nộp cũ)</label>
     <div class="submit-bar"><button class="btn" id="go">Thêm đề</button><button class="btn ghost" id="cancel">Hủy</button></div><div id="res"></div></div>`;
-  document.getElementById('cancel').onclick = () => (document.getElementById('panel').innerHTML = '');
+  document.getElementById('cancel').onclick = () => goBack(dashHash('exams'));
   document.getElementById('file').onchange = async (e) => { const f = e.target.files[0]; if (f) document.getElementById('json').value = await f.text(); };
   document.getElementById('go').onclick = async () => {
     const out = document.getElementById('res'); out.innerHTML = '';
     let exam; try { exam = JSON.parse(document.getElementById('json').value); } catch (e) { out.innerHTML = `<p class="err">JSON chưa đúng cú pháp: ${esc(e.message)}</p>`; return; }
     if (view.grade > 0 && exam && typeof exam === 'object' && !exam.grade) { exam.grade = view.grade; if (view.cls && view.cls !== '*' && !exam.classCode) exam.classCode = view.cls; }
-    try { const r = await post('import', { exam, replace: document.getElementById('rep').checked }); toast(`Đã thêm đề (${r.questions} câu, ${num(r.maxScore)} điểm)`); dash(); }
+    try { const r = await post('import', { exam, replace: document.getElementById('rep').checked }); toast(`Đã thêm đề (${r.questions} câu, ${num(r.maxScore)} điểm)`); dataLoaded = false; go(dashHash('exams')); }
     catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>` + (e.data?.details ? '<ul class="err">' + e.data.details.map((d) => `<li>${esc(d)}</li>`).join('') + '</ul>' : ''); }
   };
   document.getElementById('panel').scrollIntoView({ behavior: 'smooth' });
 }
 
-token ? A('whoami').then((w) => (w.me.role === 'sub' ? location.replace('/admin2') : dash())).catch(() => dash()) : loginView();
+token ? A('whoami').then((w) => (w.me.role === 'sub' ? location.replace('/admin2') : route())).catch(() => route()) : loginView();
 </script>
 </body>
 </html>
