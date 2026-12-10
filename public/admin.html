@@ -37,7 +37,8 @@ function loginView(msg = '') {
 
 let classes = [], allExams = [], allUsers = [];
 let view = { grade: -1, cls: '', sec: 'exams' };
-try { const v0 = JSON.parse(store.get('bkt_adm_view2') || 'null'); if (v0 && [-1, 10, 11, 12].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || ''), sec: v0.sec === 'users' ? 'users' : 'exams' }; } catch {}
+const isPend = (u) => u.status === 'pending';
+try { const v0 = JSON.parse(store.get('bkt_adm_view2') || 'null'); if (v0 && [-1, 10, 11, 12].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || ''), sec: ['users', 'pending'].includes(v0.sec) ? v0.sec : 'exams' }; } catch {}
 const saveView = () => store.set('bkt_adm_view2', JSON.stringify(view));
 const clsOk = (code) => view.grade < 0 || view.cls === '' || (view.cls === '*' ? !code : code === view.cls);
 const inView = (e) => (view.grade < 0 || e.grade === view.grade) && clsOk(e.classCode);
@@ -53,29 +54,29 @@ async function dash(refetch = true) {
   if (refetch) { try { await loadAll(); } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; } }
   if (view.grade > 0 && view.cls && view.cls !== '*' && !classes.some((c) => c.code === view.cls && c.grade === view.grade)) view.cls = '';
   const tabs = [-1, 10, 11, 12].map((g) => {
-    const ne = allExams.filter((e) => g < 0 || e.grade === g).length, nu = allUsers.filter((u) => g < 0 || u.grade === g).length;
-    return `<button class="btn sm ${view.grade === g ? '' : 'ghost'}" data-tab="${g}">${g < 0 ? 'Tất cả' : 'Lớp ' + g} · ${ne} đề · ${nu} học sinh</button>`;
+    const ne = allExams.filter((e) => g < 0 || e.grade === g).length, nu = allUsers.filter((u) => !isPend(u) && (g < 0 || u.grade === g)).length, np = allUsers.filter((u) => isPend(u) && (g < 0 || u.grade === g)).length;
+    return `<button class="btn sm ${view.grade === g ? '' : 'ghost'}" data-tab="${g}">${g < 0 ? 'Tất cả' : 'Lớp ' + g} · ${ne} đề · ${nu} học sinh${np ? ` · <span style="color:${view.grade === g ? '#fde68a' : '#b45309'}">${np} chờ duyệt</span>` : ''}</button>`;
   }).join(' ');
   const gc = classes.filter((c) => c.grade === view.grade);
-  const inE = allExams.filter((e) => e.grade === view.grade), inU = allUsers.filter((u) => u.grade === view.grade);
-  const users = view.sec === 'users';
+  const inE = allExams.filter((e) => e.grade === view.grade), inU = allUsers.filter((u) => u.grade === view.grade && !isPend(u)), inP = allUsers.filter((u) => u.grade === view.grade && isPend(u));
+  const users = view.sec !== 'exams';
   const n = (arr, f) => arr.filter(f).length;
   const bar = view.grade > 0 ? `<div class="card" style="padding:12px 16px;margin:10px 0"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <b>Mã lớp:</b>
       <select id="clsel" style="width:auto;min-width:230px">
-        <option value="" ${view.cls === '' ? 'selected' : ''}>Tất cả mã lớp (${users ? inU.length + ' học sinh' : inE.length + ' đề'})</option>
-        <option value="*" ${view.cls === '*' ? 'selected' : ''}>${users ? 'Chưa có mã lớp' : 'Đề chung cả khối'} (${users ? n(inU, (u) => !u.classCode) : n(inE, (e) => !e.classCode)})</option>
-        ${gc.map((c) => `<option value="${esc(c.code)}" ${view.cls === c.code ? 'selected' : ''}>${esc(c.code)} (${users ? n(inU, (u) => u.classCode === c.code) + ' học sinh' : n(inE, (e) => e.classCode === c.code) + ' đề'})</option>`).join('')}
+        <option value="" ${view.cls === '' ? 'selected' : ''}>Tất cả mã lớp (${view.sec === 'pending' ? inP.length + ' chờ duyệt' : users ? inU.length + ' học sinh' : inE.length + ' đề'})</option>
+        <option value="*" ${view.cls === '*' ? 'selected' : ''}>${users ? 'Chưa có mã lớp' : 'Đề chung cả khối'} (${view.sec === 'pending' ? n(inP, (u) => !u.classCode) : users ? n(inU, (u) => !u.classCode) : n(inE, (e) => !e.classCode)})</option>
+        ${gc.map((c) => `<option value="${esc(c.code)}" ${view.cls === c.code ? 'selected' : ''}>${esc(c.code)} (${view.sec === 'pending' ? n(inP, (u) => u.classCode === c.code) + ' chờ duyệt' : users ? n(inU, (u) => u.classCode === c.code) + ' học sinh' : n(inE, (e) => e.classCode === c.code) + ' đề'})</option>`).join('')}
       </select>
       <button class="btn sm ghost" id="addcls">+ Thêm mã lớp</button>
       ${view.cls && view.cls !== '*' ? '<button class="btn sm warn" id="delcls">Xóa mã lớp này</button>' : ''}
       ${gc.length ? '' : '<span class="note" style="margin:0">Khối này chưa có mã lớp, học sinh đăng ký không cần nhập mã.</span>'}</div></div>` : '';
-  const cE = allExams.filter(inView).length, cU = allUsers.filter(userIn).length;
+  const cE = allExams.filter(inView).length, cU = allUsers.filter((u) => userIn(u) && !isPend(u)).length, cP = allUsers.filter((u) => userIn(u) && isPend(u)).length;
   const secBtn = (k, label, c) => `<button class="btn ${view.sec === k ? '' : 'ghost'}" data-sec="${k}">${label} (${c})</button>`;
   app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">Quản trị</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="add">+ Thêm đề${view.grade > 0 ? ' vào ' + esc(gname()) : ''}</button><button class="btn ghost" id="out">Đăng xuất</button></div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${tabs}</div>${bar}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">${secBtn('exams', 'Bài kiểm tra', cE)}${secBtn('users', 'Học sinh đã đăng ký', cU)}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">${secBtn('exams', 'Bài kiểm tra', cE)}${secBtn('pending', 'Chờ duyệt', cP)}${secBtn('users', 'Học sinh đã duyệt', cU)}</div>
     <p class="lead" style="margin:0 0 8px">Đang xem: <b>${esc(gname())}</b>.</p>
     <div id="sec"></div><div id="panel"></div>`;
   document.getElementById('out').onclick = () => { store.sdel('bkt_admin'); token = ''; loginView(); };
@@ -148,14 +149,17 @@ async function resultsView(id) {
 async function usersView(refetch = false) {
   const panel = document.getElementById('sec'); if (!panel) return;
   if (refetch) { try { allUsers = (await A('users')).users; } catch (e) { panel.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; } }
-  const users = allUsers.filter(userIn);
-  panel.innerHTML = `<div class="card"><h2>Học sinh đã đăng ký: ${esc(gname())} (${users.length})</h2>
-    <button class="btn sm" id="ur">Làm mới</button> <button class="btn sm" id="ux">Tải Excel danh sách này</button>
+  const pend = view.sec === 'pending';
+  const users = allUsers.filter((u) => userIn(u) && isPend(u) === pend);
+  panel.innerHTML = `<div class="card"><h2>${pend ? 'Chờ duyệt' : 'Học sinh đã duyệt'}: ${esc(gname())} (${users.length})</h2>
+    <button class="btn sm ghost" id="ur">Làm mới</button> ${pend ? `<button class="btn sm" id="ua" ${users.length ? '' : 'disabled'}>✔ Duyệt tất cả (${users.length}) trong mục này</button>` : '<button class="btn sm" id="ux">Tải Excel danh sách này</button>'}
     <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Mã lớp</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
-    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap"><button class="btn sm" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> <button class="btn sm warn" data-du="${esc(u.username)}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="9" class="empty">Chưa có học sinh ở mục này.</td></tr>'}
+    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap">${pend ? `<button class="btn sm" data-ap="${esc(u.username)}">✔ Duyệt</button> ` : ''}<button class="btn sm ghost" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> <button class="btn sm warn" data-du="${esc(u.username)}">${pend ? 'Từ chối' : 'Xóa'}</button></td></tr>`).join('') || `<tr><td colspan="9" class="empty">${pend ? 'Không có học sinh nào đang chờ duyệt ở mục này.' : 'Chưa có học sinh ở mục này.'}</td></tr>`}
     </tbody></table></div></div>`;
   document.getElementById('ur').onclick = async (ev) => { ev.target.disabled = true; await usersView(true); };
-  document.getElementById('ux').onclick = async (ev) => { ev.target.disabled = true; try { const q = '&grade=' + (view.grade < 0 ? '' : view.grade) + '&cls=' + encodeURIComponent(view.grade < 0 ? '' : view.cls); const r = await A('exportusers', {}, q); download(await r.blob(), 'tai-khoan-hoc-sinh.xlsx'); } catch (e) { alert(e.message); } ev.target.disabled = false; };
+  const ua = document.getElementById('ua'); if (ua) ua.onclick = async () => { if (!confirm(`Duyệt ${users.length} học sinh đang chờ ở mục ${gname()}?`)) return; ua.disabled = true; try { const r2 = await post('approveall', { grade: view.grade < 0 ? 0 : view.grade, cls: view.cls }); toast('Đã duyệt ' + r2.approved + ' học sinh'); } catch (e) { alert(e.message); } await usersView(true); dash(false); };
+  panel.querySelectorAll('[data-ap]').forEach((b) => (b.onclick = async () => { try { await post('approveuser', { username: b.dataset.ap }); toast('Đã duyệt'); } catch (e) { alert(e.message); } await usersView(true); dash(false); }));
+  const ux = document.getElementById('ux'); if (ux) ux.onclick = async (ev) => { ev.target.disabled = true; try { const q = '&grade=' + (view.grade < 0 ? '' : view.grade) + '&cls=' + encodeURIComponent(view.grade < 0 ? '' : view.cls); const r = await A('exportusers', {}, q); download(await r.blob(), 'tai-khoan-hoc-sinh.xlsx'); } catch (e) { alert(e.message); } ev.target.disabled = false; };
   const re = async () => { await usersView(true); };
   panel.querySelectorAll('[data-ru]').forEach((b) => (b.onclick = async () => { const n = prompt('Sửa họ tên cho tài khoản ' + b.dataset.ru + ':', b.dataset.nm); if (n === null || !n.trim()) return; try { await post('renameuser', { username: b.dataset.ru, name: n }); } catch (e) { alert(e.message); } re(); }));
   panel.querySelectorAll('[data-uc]').forEach((b) => (b.onclick = async () => { const c = prompt('Mã lớp cho tài khoản ' + b.dataset.uc + ' (để trống = bỏ mã lớp):', b.dataset.cv); if (c === null) return; try { await post('setuserclass', { username: b.dataset.uc, code: c }); } catch (e) { alert(e.message); } await re(); dash(false); }));

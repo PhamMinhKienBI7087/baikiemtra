@@ -49,7 +49,7 @@ function authView(mode = 'login', msg = '') {
       <div><label class="f" for="s">Trường *</label><input type="text" id="s" maxlength="100"></div>
       <div><label class="f" for="pr">Tỉnh/Thành phố *</label><input type="text" id="pr" maxlength="60"></div>` : ''}
     </div>
-    <p class="err" id="aerr">${esc(msg)}</p>
+    <p class="err" id="aerr" ${msg.startsWith('Đã gửi') ? 'style="color:#166534;font-weight:600"' : ''}>${esc(msg)}</p>
     <div class="submit-bar"><button class="btn" type="submit">${reg ? 'Đăng ký' : 'Đăng nhập'}</button>
       <button class="btn ghost" type="button" id="sw">${reg ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}</button></div></form>`;
   const v = (id) => document.getElementById(id).value.trim();
@@ -60,6 +60,7 @@ function authView(mode = 'login', msg = '') {
       const r = await api('/api/auth?action=' + (reg ? 'register' : 'login'), { method: 'POST', body: reg
         ? { username: v('u'), password: v('p'), name: v('n'), grade: v('g'), classCode: v('mc'), school: v('s'), province: v('pr') }
         : { username: v('u'), password: v('p') } });
+      if (r.pending) { authView('login', r.message); return; }
       store.set('bkt_user', r.token); me = r.user; authView(); await loadList();
     } catch (er) { document.getElementById('aerr').textContent = er.message; }
   };

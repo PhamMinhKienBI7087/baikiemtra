@@ -201,9 +201,25 @@ export default wrap(async (req, res) => {
       await store.setUserClass(u.username, code);
       return send(res, 200, { ok: true });
     }
+    case 'approveuser': {
+      const u = await store.getUser(String(b.username || '').toLowerCase());
+      if (!u) return send(res, 404, { error: 'Không thấy tài khoản.' });
+      await store.setUserStatus(u.username, 'approved'); return send(res, 200, { ok: true });
+    }
+    case 'approveall': {
+      const g = Number(b.grade), cls = String(b.cls || '');
+      let n = 0;
+      for (const u of await store.listUsers()) {
+        if (u.status !== 'pending') continue;
+        if (g && u.grade !== g) continue;
+        if (g && cls && !(cls === '*' ? !u.classCode : u.classCode === cls)) continue;
+        await store.setUserStatus(u.username, 'approved'); n++;
+      }
+      return send(res, 200, { ok: true, approved: n });
+    }
     case 'users': {
       const us = await store.listUsers();
-      return send(res, 200, { users: us.map((u) => ({ username: u.displayName, password: decryptPw(u.pwEnc), name: u.name, grade: u.grade, classCode: u.classCode || '', school: u.school, province: u.province, createdAt: u.createdAt })) });
+      return send(res, 200, { users: us.map((u) => ({ username: u.displayName, password: decryptPw(u.pwEnc), name: u.name, grade: u.grade, classCode: u.classCode || '', status: u.status || 'approved', school: u.school, province: u.province, createdAt: u.createdAt })) });
     }
     case 'renameuser': {
       const name = String(b.name || '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -215,7 +231,7 @@ export default wrap(async (req, res) => {
     }
     case 'exportusers': {
       const g = Number(req.query?.grade), cls = String(req.query?.cls || '');
-      const buf = await usersWorkbook((await store.listUsers()).filter((u) => (!g || u.grade === g) && (g ? (cls === '' || (cls === '*' ? !u.classCode : u.classCode === cls)) : true)));
+      const buf = await usersWorkbook((await store.listUsers()).filter((u) => u.status !== 'pending' && (!g || u.grade === g) && (g ? (cls === '' || (cls === '*' ? !u.classCode : u.classCode === cls)) : true)));
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', 'attachment; filename="tai-khoan-hoc-sinh.xlsx"');
       res.setHeader('Cache-Control', 'no-store');
