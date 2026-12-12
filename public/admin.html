@@ -130,7 +130,7 @@ function card(e) {
   const open = e.status === 'open';
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div>
       <h3 style="margin:0 0 4px;color:var(--g900)">${esc(e.title)}</h3>
-      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span><span class="tag">${e.grade ? 'Lớp ' + e.grade : 'Mọi khối'}${e.classCode ? ' · mã ' + esc(e.classCode) : ''}</span></div></div></div>
+      <div class="tags"><span class="badge ${open ? 'open' : 'locked'}">${open ? 'Đang mở' : 'Đã khóa'}</span><span class="tag">${e.questionCount} câu</span><span class="tag">${num(e.maxScore)} điểm</span><span class="tag">${e.submissions || 0} lượt nộp</span><span class="tag">id: ${esc(e.id)}</span><span class="tag">${e.grade ? gradeName(e.grade) : 'Mọi khối'}${e.classCode ? ' · mã ' + esc(e.classCode) : ''}</span></div></div></div>
     <div class="actions">
       ${open ? `<button class="btn sm warn" data-act="lock" data-id="${esc(e.id)}">Khóa bài</button><button class="btn sm ghost" data-act="pin" data-id="${esc(e.id)}">Đưa lên đầu</button>`
         : `<button class="btn sm" data-act="open" data-id="${esc(e.id)}">Mở bài &amp; đưa lên đầu</button>`}
