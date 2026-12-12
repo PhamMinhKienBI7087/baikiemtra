@@ -17,6 +17,7 @@ document.getElementById('head').innerHTML = header('<a class="head-link" href="/
 document.getElementById('foot').innerHTML = footer();
 
 const qs = new URLSearchParams(location.search);
+if (qs.get('embed') === '1') { document.getElementById('head').style.display = 'none'; document.getElementById('foot').style.display = 'none'; document.body.style.background = 'transparent'; }
 const examId = qs.get('id') || '';
 const token = store.sget('bkt_admin') || '';
 const wantPreview = qs.get('preview') === '1' && !!token;
@@ -211,6 +212,16 @@ function renderIntro() {
         <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span>${exam.durationMin ? `<span class="tag">⏱ ${exam.durationMin} phút</span>` : ''}<span class="tag">Tổng ${num(exam.maxScore)} điểm</span>${exam.maxAttempts ? `<span class="tag">Tối đa ${exam.maxAttempts} lượt làm</span>` : ''}</div>
         <div class="note">Em đang làm bài với tài khoản <b>${esc(me.name)}</b> (${gradeLow(me.grade)}, ${esc(me.school)}). Sau khi nộp, em sẽ thấy điểm, đáp án đúng và lời giải của từng câu.${exam.durationMin ? ` <b>Đồng hồ ${exam.durationMin} phút bắt đầu chạy ngay khi em bấm “Bắt đầu làm bài” và hết giờ bài sẽ tự nộp.</b>` : ''}</div>
         <div class="submit-bar"><button class="btn big" id="go">Bắt đầu làm bài →</button></div></div>`;
+    document.getElementById('go').onclick = beginExam;
+    return;
+  }
+  if (isPreview) {   // thầy xem thử: không cần nhập thông tin, vào thẳng bài
+    info = { name: 'Thầy xem thử', className: '—', school: '—', province: '—' };
+    app.innerHTML = `<div class="note warn" style="margin-bottom:16px"><b>Chế độ xem thử của thầy</b>. Giao diện giống hệt học sinh; bài nộp được chấm nhưng không lưu.</div>
+      <div class="card"><h2>${esc(exam.title)}</h2>
+        ${exam.description ? `<p class="lead">${fmt(exam.description)}</p>` : ''}
+        <div class="tags" style="margin-bottom:16px"><span class="tag">${exam.questions.length} câu</span>${exam.durationMin ? `<span class="tag">⏱ ${exam.durationMin} phút</span>` : ''}<span class="tag">Tổng ${num(exam.maxScore)} điểm</span></div>
+        <div class="submit-bar"><button class="btn big" id="go">Bắt đầu làm thử →</button></div></div>`;
     document.getElementById('go').onclick = beginExam;
     return;
   }

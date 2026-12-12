@@ -55,6 +55,7 @@ async function route() {
   if (q.has('g')) { const g = Number(q.get('g')); if ([-1, ...GRADES].includes(g)) view.grade = g; view.cls = q.get('c') || ''; if (['exams', 'users', 'pending', 'charts'].includes(q.get('s'))) view.sec = q.get('s'); saveView(); }
   page = seg[0] === 'admin-phu' ? 'admins' : 'main';
   if (seg[0] === 'de' && seg[2] === 'bieu-do') return statsView(seg[1]);
+  if (seg[0] === 'de' && seg[2] === 'xem-thu') return previewView(seg[1]);
   if (seg[0] === 'hoc-sinh') return studentView(seg[1], () => goBack(dashHash('charts')));
   await dash(!dataLoaded);
   if (seg[0] === 'them-de') addView();
@@ -138,7 +139,7 @@ function card(e) {
       ${e.grade ? `<select style="width:auto" class="btn sm ghost" data-class="${esc(e.id)}" title="Mã lớp được làm bài"><option value="" ${!e.classCode ? 'selected' : ''}>Chung cả khối</option>${classes.filter((c) => c.grade === e.grade).map((c) => `<option value="${esc(c.code)}" ${e.classCode === c.code ? 'selected' : ''}>Mã ${esc(c.code)}</option>`).join('')}</select>` : ''}
       <label class="btn sm ghost" style="display:inline-flex;gap:6px;align-items:center;cursor:default">⏱ <input type="number" min="0" max="300" style="width:64px;padding:2px 6px" data-dur="${esc(e.id)}" value="${e.durationMin || ''}" placeholder="∞" title="Số phút làm bài (để trống = không giới hạn)"> phút</label>
       <button class="btn sm ghost" data-desc="${esc(e.id)}" data-dv="${esc(e.description || '')}">Sửa mô tả</button>
-      <a class="btn sm ghost" href="/exam.html?id=${encodeURIComponent(e.id)}&preview=1" target="_blank">Xem thử</a>
+      <button class="btn sm ghost" data-act="preview" data-id="${esc(e.id)}">Xem thử</button>
       <button class="btn sm ghost" data-act="results" data-id="${esc(e.id)}">Kết quả</button>
       <button class="btn sm" data-act="stats" data-id="${esc(e.id)}">Biểu đồ</button>
       <button class="btn sm ghost" data-act="excel" data-id="${esc(e.id)}">Tải Excel</button>
@@ -179,11 +180,19 @@ async function act(kind, id, btn) {
     if (kind === 'pin') { await post('pin', { id }); toast('Đã đưa lên đầu'); return dash(); }
     if (kind === 'excel') { btn.disabled = true; const r = await A('export', {}, '&id=' + encodeURIComponent(id)); download(await r.blob(), `ket-qua-${id}.xlsx`); btn.disabled = false; return; }
     if (kind === 'json') { const { exam } = await A('get', {}, '&id=' + encodeURIComponent(id)); return download(new Blob([JSON.stringify(exam, null, 2)], { type: 'application/json' }), `${id}.json`); }
+    if (kind === 'preview') return nav(`#/de/${enc(id)}/xem-thu?${vh()}`);
     if (kind === 'results') return nav(`#/de/${enc(id)}/ket-qua?${vh()}`);
     if (kind === 'stats') return nav(`#/de/${enc(id)}/bieu-do?${vh()}`);
     if (kind === 'clear') { if (!confirm('Xóa TOÀN BỘ bài nộp của đề này? Không khôi phục được.')) return; await post('clear', { id }); toast('Đã xóa bài nộp'); return dash(); }
     if (kind === 'del') { if (!confirm('Xóa đề này và toàn bộ bài nộp? Không khôi phục được.')) return; await post('delete', { id }); toast('Đã xóa đề'); return dash(); }
   } catch (e) { if (btn) btn.disabled = false; alert(e.message); }
+}
+
+function previewView(id) {   // xem thử ngay trong trang quản trị, không cần tài khoản học sinh
+  app.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0"><button class="btn sm ghost" id="pvb">← Quay lại danh sách đề</button><span class="note" style="margin:0">Xem thử đề <b>${esc(id)}</b> đúng như học sinh thấy (bài nộp thử không được lưu).</span></div>
+    <iframe id="pvf" title="Xem thử đề" src="/exam.html?id=${encodeURIComponent(id)}&preview=1&embed=1" style="width:100%;height:calc(100vh - 110px);min-height:520px;border:1px solid #cfe0d4;border-radius:12px;background:#fff"></iframe>`;
+  document.getElementById('pvb').onclick = () => goBack(dashHash('exams'));
+  window.scrollTo({ top: 0 });
 }
 
 async function resultsView(id) {
