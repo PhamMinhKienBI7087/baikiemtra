@@ -1,3 +1,4 @@
+import { gradeLow } from '../lib/grades.js';
 import { getStore } from '../lib/store.js';
 import { publicExam } from '../lib/validate.js';
 import { isAdmin } from '../lib/auth.js';
@@ -35,7 +36,7 @@ export default wrap(async (req, res) => {
   if (!row) return send(res, 404, { error: 'Không tìm thấy bài kiểm tra.' });
   const admin = isAdmin(req);
   if (row.exam.grade && !admin) {
-    if (!user) return send(res, 401, { error: `Bài này dành cho học sinh lớp ${row.exam.grade}. Em đăng nhập (hoặc đăng ký tài khoản) ở trang chủ nhé.`, needLogin: true });
+    if (!user) return send(res, 401, { error: `Bài này dành cho học sinh ${gradeLow(row.exam.grade)}. Em đăng nhập (hoặc đăng ký tài khoản) ở trang chủ nhé.`, needLogin: true });
     if (!canAccess(row.exam, user)) return send(res, 403, { error: denyMsg(row.exam) });
   }
   const st = effStatus(row);

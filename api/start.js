@@ -1,3 +1,4 @@
+import { gradeName } from '../lib/grades.js';
 import { getStore } from '../lib/store.js';
 import { isAdmin } from '../lib/auth.js';
 import { send, body, wrap } from '../lib/http.js';
@@ -25,7 +26,7 @@ export default wrap(async (req, res) => {
   }
   if (!exam.durationMin) return send(res, 200, { durationMin: 0, now: Date.now() });
   if (preview) return send(res, 200, { durationMin: exam.durationMin, startedAt: Date.now(), now: Date.now() });
-  const student = user ? { name: user.name, className: 'Lớp ' + user.grade, school: user.school, province: user.province }
+  const student = user ? { name: user.name, className: gradeName(user.grade), school: user.school, province: user.province }
     : { name: clean(b.student?.name, 80), className: clean(b.student?.className, 30), school: clean(b.student?.school, 100), province: clean(b.student?.province, 60) };
   const key = user ? 'u:' + user.username : [student.name, student.className, student.school, student.province].map((s) => s.toLowerCase()).join('|');
   const startedAt = await store.startOnce(exam.id, key);

@@ -1,3 +1,4 @@
+import { isGrade, gradeName, gradeLow, gradeShort } from '../lib/grades.js';
 import ExcelJS from 'exceljs';
 import { getStore } from '../lib/store.js';
 import { validateExam } from '../lib/validate.js';
@@ -21,16 +22,16 @@ const LOGGED = new Set(['examstats', 'statsexport', 'trendexport', 'import', 'st
 const SUB_ALLOWED = new Set(['whoami', 'subhome', 'examstats', 'statsexport', 'trend', 'trendexport', 'approveuser', 'approveall']);   // admin phụ chỉ được dùng các mục này, trong phạm vi mã lớp được cấp
 const MAIN_ONLY = new Set(['setadminclasses', 'listadmins', 'createadmin', 'setadminpw', 'toggleadmin', 'deleteadmin', 'log']);
 function describe(action, b, id) {
-  const g = b.grade ? 'khối ' + b.grade : 'tất cả khối';
+  const g = b.grade ? gradeLow(b.grade) : 'tất cả khối';
   switch (action) {
     case 'import': return `Thêm đề "${b.exam?.id || '?'}" (${String(b.exam?.title || '').slice(0, 60)})${b.replace ? ', ghi đè' : ''}`;
     case 'status': return `${b.status === 'open' ? 'Mở' : 'Khóa'} đề ${id}`;
     case 'pin': return `Đưa đề ${id} lên đầu`;
     case 'setdesc': return `Sửa mô tả đề ${id}: "${String(b.description || '').slice(0, 80)}"`;
     case 'setduration': return `Đặt thời gian đề ${id}: ${b.minutes || 0} phút`;
-    case 'setgrade': return `Đổi khối của đề ${id} thành ${b.grade || 'mọi khối'}`;
+    case 'setgrade': return `Đổi khối của đề ${id} thành ${b.grade ? gradeLow(b.grade) : 'mọi khối'}`;
     case 'setclass': return `Gán mã lớp ${b.code || '(chung cả khối)'} cho đề ${id}`;
-    case 'addclass': return `Thêm mã lớp ${b.code} (khối ${b.grade})`;
+    case 'addclass': return `Thêm mã lớp ${b.code} (${gradeLow(b.grade)})`;
     case 'setuserclass': return `Đổi mã lớp của ${b.username} thành ${b.code || '(trống)'}`;
     case 'renameuser': return `Sửa tên ${b.username} thành "${b.name}"`;
     case 'approveuser': return `Duyệt tài khoản ${b.username}`;
@@ -38,7 +39,7 @@ function describe(action, b, id) {
     case 'export': return `Tải Excel kết quả đề ${id}`;
     case 'exportusers': return 'Tải Excel danh sách học sinh';
     case 'results': return `Xem kết quả đề ${id}`;
-    case 'examstats': return `Xem thống kê đề ${id} (${b.cls || (b.grade ? 'khối ' + b.grade : 'tất cả')})`;
+    case 'examstats': return `Xem thống kê đề ${id} (${b.cls || (b.grade ? gradeLow(b.grade) : 'tất cả')})`;
     case 'statsexport': return `Tải Excel thống kê đề ${id}`;
     case 'trendexport': return 'Tải Excel xu hướng điểm';
     case 'get': return `Tải JSON đề ${id}`;
@@ -105,7 +106,7 @@ async function scopeOf(store, isMain, mine, p) {
   const real = g && cls && cls !== '*' ? cls.toUpperCase() : '';
   const inScope = (u) => (!g || u.grade === g) && (!g || cls === '' || (cls === '*' ? !u.classCode : u.classCode === real));
   const okE = (e) => (!g || !e.grade || e.grade === g) && (!real || !e.classCode || e.classCode === real);
-  return { users: users.filter(inScope), label: !g ? 'Tất cả' : real || (cls === '*' ? `Lớp ${g} · chung` : `Lớp ${g}`), grade: g || 0, exams: exams.filter(okE), allowed: () => true };
+  return { users: users.filter(inScope), label: !g ? 'Tất cả' : real || (cls === '*' ? `${gradeName(g)} · chung` : gradeName(g)), grade: g || 0, exams: exams.filter(okE), allowed: () => true };
 }
 
 // Xu hướng điểm (thang 10) theo từng bài, theo thời gian: của cả nhóm và của từng học sinh (lần làm cao nhất).
@@ -270,7 +271,7 @@ async function usersWorkbook(users) {
   wb.creator = 'Sinh học – Thầy Phạm Minh Kiên';
   const ws = wb.addWorksheet('Tài khoản học sinh');
   headerRow(ws, ['STT', 'Tên đăng nhập', 'Mật khẩu', 'Họ và tên', 'Khối', 'Mã lớp', 'Trường', 'Tỉnh/Thành phố', 'Đăng ký lúc']);
-  users.forEach((u, i) => ws.addRow([i + 1, u.displayName, decryptPw(u.pwEnc), u.name, u.grade, u.classCode || '', u.school, u.province, fmtTime(u.createdAt)]));
+  users.forEach((u, i) => ws.addRow([i + 1, u.displayName, decryptPw(u.pwEnc), u.name, gradeShort(u.grade), u.classCode || '', u.school, u.province, fmtTime(u.createdAt)]));
   [6, 26, 18, 28, 8, 12, 32, 20, 20].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -381,7 +382,7 @@ export default wrap(async (req, res) => {
     case 'import': {
       const v = validateExam(b.exam);
       if (!v.ok) return send(res, 400, { error: 'Đề chưa hợp lệ.', details: v.errors });
-      if (v.exam.classCode && !(await store.listClasses()).some((c) => c.code === v.exam.classCode && c.grade === v.exam.grade)) return send(res, 400, { error: 'Đề chưa hợp lệ.', details: [`Mã lớp "${v.exam.classCode}" chưa có trong khối ${v.exam.grade}. Thầy thêm mã lớp ở trang quản trị trước.`] });
+      if (v.exam.classCode && !(await store.listClasses()).some((c) => c.code === v.exam.classCode && c.grade === v.exam.grade)) return send(res, 400, { error: 'Đề chưa hợp lệ.', details: [`Mã lớp "${v.exam.classCode}" chưa có trong ${gradeLow(v.exam.grade)}. Thầy thêm mã lớp ở trang quản trị trước.`] });
       const done = await store.createExam(v.exam, b.replace === true);
       if (!done) return send(res, 409, { error: `Đã có đề với id "${v.exam.id}". Tick "ghi đè" nếu muốn thay.` });
       return send(res, 200, { ok: true, id: v.exam.id, questions: v.exam.questions.length, maxScore: v.exam.maxScore });
@@ -405,13 +406,13 @@ export default wrap(async (req, res) => {
     case 'setgrade': {
       if (!(await store.getExam(id))) return send(res, 404, { error: 'Không thấy đề.' });
       const g = Number(b.grade);
-      await store.setGrade(id, [10, 11, 12].includes(g) ? g : null);
+      await store.setGrade(id, isGrade(g) ? g : null);
       await store.setClassCode(id, '');
       return send(res, 200, { ok: true });
     }
     case 'addclass': {
       const g = Number(b.grade), code = normClass(b.code);
-      if (![10, 11, 12].includes(g)) return send(res, 400, { error: 'Chọn khối 10, 11 hoặc 12.' });
+      if (!isGrade(g)) return send(res, 400, { error: 'Chọn khối 10, 11, 12 hoặc Khoa học tự nhiên.' });
       if (!validClass(code)) return send(res, 400, { error: 'Mã lớp gồm 2–20 ký tự: chữ không dấu, số và . _ - (không dấu cách).' });
       if (!(await store.addClass(code, g))) return send(res, 409, { error: `Mã lớp "${code}" đã có.` });
       return send(res, 200, { ok: true, code });
@@ -427,7 +428,7 @@ export default wrap(async (req, res) => {
       if (!row) return send(res, 404, { error: 'Không thấy đề.' });
       const code = normClass(b.code);
       if (code) {
-        if (!row.exam.grade) return send(res, 400, { error: 'Đề phải thuộc một khối (10, 11 hoặc 12) trước khi gán mã lớp.' });
+        if (!row.exam.grade) return send(res, 400, { error: 'Đề phải thuộc một khối (10, 11, 12 hoặc Khoa học tự nhiên) trước khi gán mã lớp.' });
         if (!(await store.listClasses()).some((c) => c.code === code && c.grade === row.exam.grade)) return send(res, 400, { error: 'Mã lớp này không thuộc khối của đề.' });
       }
       await store.setClassCode(id, code);
@@ -437,7 +438,7 @@ export default wrap(async (req, res) => {
       const u = await store.getUser(String(b.username || '').toLowerCase());
       if (!u) return send(res, 404, { error: 'Không thấy tài khoản.' });
       const code = normClass(b.code);
-      if (code && !(await store.listClasses()).some((c) => c.code === code && c.grade === u.grade)) return send(res, 400, { error: `Mã lớp "${code}" chưa có trong khối ${u.grade}. Thêm mã lớp trước.` });
+      if (code && !(await store.listClasses()).some((c) => c.code === code && c.grade === u.grade)) return send(res, 400, { error: `Mã lớp "${code}" chưa có trong ${gradeLow(u.grade)}. Thêm mã lớp trước.` });
       await store.setUserClass(u.username, code);
       return send(res, 200, { ok: true });
     }

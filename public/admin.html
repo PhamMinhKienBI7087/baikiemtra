@@ -12,7 +12,7 @@
 <main><div class="wrap" id="app"></div></main>
 <div id="foot"></div>
 <script type="module">
-import { header, footer, api, esc, num, store } from '/assets/common.js';
+import { header, footer, api, esc, num, store, GRADES, gradeName, gradeLow, gradeShort } from '/assets/common.js';
 import { renderExam, renderTrend, renderStudent } from '/assets/statsui.js';
 document.getElementById('head').innerHTML = header('<a class="head-link" href="/">Trang học sinh</a>', { line: 'TRANG QUẢN TRỊ', size: 'sm' });
 document.getElementById('foot').innerHTML = footer();
@@ -52,7 +52,7 @@ async function route() {
   if (!token) return;
   if (!location.hash) history.replaceState(history.state, '', location.pathname + location.search + dashHash());   // màn hình đầu tiên cũng có địa chỉ riêng
   const [path, qs = ''] = (location.hash.slice(1) || '/').split('?'), q = new URLSearchParams(qs), seg = path.split('/').filter(Boolean).map(decodeURIComponent);
-  if (q.has('g')) { const g = Number(q.get('g')); if ([-1, 10, 11, 12].includes(g)) view.grade = g; view.cls = q.get('c') || ''; if (['exams', 'users', 'pending', 'charts'].includes(q.get('s'))) view.sec = q.get('s'); saveView(); }
+  if (q.has('g')) { const g = Number(q.get('g')); if ([-1, ...GRADES].includes(g)) view.grade = g; view.cls = q.get('c') || ''; if (['exams', 'users', 'pending', 'charts'].includes(q.get('s'))) view.sec = q.get('s'); saveView(); }
   page = seg[0] === 'admin-phu' ? 'admins' : 'main';
   if (seg[0] === 'de' && seg[2] === 'bieu-do') return statsView(seg[1]);
   if (seg[0] === 'hoc-sinh') return studentView(seg[1], () => goBack(dashHash('charts')));
@@ -64,12 +64,12 @@ window.addEventListener('popstate', route);
 const isMain = () => meInfo.role === 'main';
 let view = { grade: -1, cls: '', sec: 'exams' };
 const isPend = (u) => u.status === 'pending';
-try { const v0 = JSON.parse(store.get('bkt_adm_view2') || 'null'); if (v0 && [-1, 10, 11, 12].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || ''), sec: ['users', 'pending', 'charts'].includes(v0.sec) ? v0.sec : 'exams' }; } catch {}
+try { const v0 = JSON.parse(store.get('bkt_adm_view2') || 'null'); if (v0 && [-1, ...GRADES].includes(v0.grade)) view = { grade: v0.grade, cls: String(v0.cls || ''), sec: ['users', 'pending', 'charts'].includes(v0.sec) ? v0.sec : 'exams' }; } catch {}
 const saveView = () => store.set('bkt_adm_view2', JSON.stringify(view));
 const clsOk = (code) => view.grade < 0 || view.cls === '' || (view.cls === '*' ? !code : code === view.cls);
 const inView = (e) => (view.grade < 0 || e.grade === view.grade) && clsOk(e.classCode);
 const userIn = (u) => (view.grade < 0 || u.grade === view.grade) && clsOk(u.classCode);
-const gname = () => (view.grade < 0 ? 'Tất cả' : 'Lớp ' + view.grade) + (view.grade > 0 ? (view.cls === '*' ? ' · chung cả khối' : view.cls ? ' · mã ' + view.cls : ' · mọi mã lớp') : '');
+const gname = () => (view.grade < 0 ? 'Tất cả' : gradeName(view.grade)) + (view.grade > 0 ? (view.cls === '*' ? ' · chung cả khối' : view.cls ? ' · mã ' + view.cls : ' · mọi mã lớp') : '');
 
 async function loadAll() {
   const [r, u] = await Promise.all([A('list'), A('users')]);
@@ -80,9 +80,9 @@ async function dash(refetch = true) {
   if (refetch) { try { await loadAll(); } catch (e) { if (e.status === 401) { const had = !!token; store.sdel('bkt_admin'); token = ''; return loginView(had ? 'Phiên hết hạn, đăng nhập lại.' : ''); } app.innerHTML = `<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; } }
   if (page === 'admins' && isMain()) return adminsView();
   if (view.grade > 0 && view.cls && view.cls !== '*' && !classes.some((c) => c.code === view.cls && c.grade === view.grade)) view.cls = '';
-  const tabs = [-1, 10, 11, 12].map((g) => {
+  const tabs = [-1, ...GRADES].map((g) => {
     const ne = allExams.filter((e) => g < 0 || e.grade === g).length, nu = allUsers.filter((u) => !isPend(u) && (g < 0 || u.grade === g)).length, np = allUsers.filter((u) => isPend(u) && (g < 0 || u.grade === g)).length;
-    return `<button class="btn sm ${view.grade === g ? '' : 'ghost'}" data-tab="${g}">${g < 0 ? 'Tất cả' : 'Lớp ' + g} · ${ne} đề · ${nu} học sinh${np ? ` · <span style="color:${view.grade === g ? '#fde68a' : '#b45309'}">${np} chờ duyệt</span>` : ''}</button>`;
+    return `<button class="btn sm ${view.grade === g ? '' : 'ghost'}" data-tab="${g}">${g < 0 ? 'Tất cả' : gradeName(g)} · ${ne} đề · ${nu} học sinh${np ? ` · <span style="color:${view.grade === g ? '#fde68a' : '#b45309'}">${np} chờ duyệt</span>` : ''}</button>`;
   }).join(' ');
   const gc = classes.filter((c) => c.grade === view.grade);
   const inE = allExams.filter((e) => e.grade === view.grade), inU = allUsers.filter((u) => u.grade === view.grade && !isPend(u)), inP = allUsers.filter((u) => u.grade === view.grade && isPend(u));
@@ -113,7 +113,7 @@ async function dash(refetch = true) {
   app.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { view.grade = Number(b.dataset.tab); view.cls = ''; saveView(); nav(dashHash()); }));
   app.querySelectorAll('[data-sec]').forEach((b) => (b.onclick = () => { view.sec = b.dataset.sec; saveView(); nav(dashHash()); }));
   const cs = document.getElementById('clsel'); if (cs) cs.onchange = () => { view.cls = cs.value; saveView(); nav(dashHash()); };
-  const ac = document.getElementById('addcls'); if (ac) ac.onclick = async () => { const c = prompt(`Thêm mã lớp mới cho khối ${view.grade} (chữ không dấu, số, . _ - ; ví dụ 12A1 hoặc LTD-K12):`); if (!c || !c.trim()) return; try { const r = await post('addclass', { grade: view.grade, code: c }); view.cls = r.code; saveView(); toast('Đã thêm mã lớp ' + r.code); dash(); } catch (e) { alert(e.message); } };
+  const ac = document.getElementById('addcls'); if (ac) ac.onclick = async () => { const c = prompt(`Thêm mã lớp mới cho ${gradeLow(view.grade)} (chữ không dấu, số, . _ - ; ví dụ 12A1 hoặc LTD-K12):`); if (!c || !c.trim()) return; try { const r = await post('addclass', { grade: view.grade, code: c }); view.cls = r.code; saveView(); toast('Đã thêm mã lớp ' + r.code); dash(); } catch (e) { alert(e.message); } };
   const dc = document.getElementById('delcls'); if (dc) dc.onclick = async () => { if (!confirm(`Xóa mã lớp ${view.cls}? Các đề đang gán mã này sẽ thành đề chung cả khối; học sinh đã đăng ký mã này vẫn giữ mã cũ (thầy đổi ở danh sách học sinh).`)) return; try { await post('delclass', { code: view.cls }); view.cls = ''; saveView(); toast('Đã xóa mã lớp'); dash(); } catch (e) { alert(e.message); } };
   if (view.sec === 'charts') return chartsView();
   if (users) return usersView();
@@ -134,7 +134,7 @@ function card(e) {
     <div class="actions">
       ${open ? `<button class="btn sm warn" data-act="lock" data-id="${esc(e.id)}">Khóa bài</button><button class="btn sm ghost" data-act="pin" data-id="${esc(e.id)}">Đưa lên đầu</button>`
         : `<button class="btn sm" data-act="open" data-id="${esc(e.id)}">Mở bài &amp; đưa lên đầu</button>`}
-      <select style="width:auto" class="btn sm ghost" data-grade="${esc(e.id)}" title="Khối được làm bài"><option value="" ${!e.grade ? 'selected' : ''}>Mọi khối</option>${[10, 11, 12].map((g) => `<option value="${g}" ${e.grade === g ? 'selected' : ''}>Chỉ lớp ${g}</option>`).join('')}</select>
+      <select style="width:auto" class="btn sm ghost" data-grade="${esc(e.id)}" title="Khối được làm bài"><option value="" ${!e.grade ? 'selected' : ''}>Mọi khối</option>${GRADES.map((g) => `<option value="${g}" ${e.grade === g ? 'selected' : ''}>Chỉ ${gradeLow(g)}</option>`).join('')}</select>
       ${e.grade ? `<select style="width:auto" class="btn sm ghost" data-class="${esc(e.id)}" title="Mã lớp được làm bài"><option value="" ${!e.classCode ? 'selected' : ''}>Chung cả khối</option>${classes.filter((c) => c.grade === e.grade).map((c) => `<option value="${esc(c.code)}" ${e.classCode === c.code ? 'selected' : ''}>Mã ${esc(c.code)}</option>`).join('')}</select>` : ''}
       <label class="btn sm ghost" style="display:inline-flex;gap:6px;align-items:center;cursor:default">⏱ <input type="number" min="0" max="300" style="width:64px;padding:2px 6px" data-dur="${esc(e.id)}" value="${e.durationMin || ''}" placeholder="∞" title="Số phút làm bài (để trống = không giới hạn)"> phút</label>
       <button class="btn sm ghost" data-desc="${esc(e.id)}" data-dv="${esc(e.description || '')}">Sửa mô tả</button>
@@ -209,7 +209,7 @@ async function usersView(refetch = false) {
   panel.innerHTML = `<div class="card"><h2>${pend ? 'Chờ duyệt' : 'Học sinh đã duyệt'}: ${esc(gname())} (${users.length})</h2>
     <button class="btn sm ghost" id="ur">Làm mới</button> ${pend ? `<button class="btn sm" id="ua" ${users.length ? '' : 'disabled'}>✔ Duyệt tất cả (${users.length}) trong mục này</button>` : '<button class="btn sm" id="ux">Tải Excel danh sách này</button>'}
     <div class="scroll" style="margin-top:12px"><table class="res"><thead><tr><th>#</th><th>Tên đăng nhập</th><th>Mật khẩu</th><th>Họ tên</th><th>Khối</th><th>Mã lớp</th><th>Trường</th><th>Tỉnh/TP</th><th></th></tr></thead><tbody>
-    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${u.grade}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap">${pend ? `<button class="btn sm" data-ap="${esc(u.username)}">✔ Duyệt</button> ` : ''}<button class="btn sm ghost" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> ${isMain() ? `<button class="btn sm warn" data-du="${esc(u.username)}">${pend ? 'Từ chối' : 'Xóa'}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="9" class="empty">${pend ? 'Không có học sinh nào đang chờ duyệt ở mục này.' : 'Chưa có học sinh ở mục này.'}</td></tr>`}
+    ${users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.username)}</td><td><b>${esc(u.password)}</b></td><td>${esc(u.name)}</td><td>${gradeShort(u.grade)}</td><td>${esc(u.classCode) || '–'}</td><td>${esc(u.school)}</td><td>${esc(u.province)}</td><td style="white-space:nowrap">${pend ? `<button class="btn sm" data-ap="${esc(u.username)}">✔ Duyệt</button> ` : ''}<button class="btn sm ghost" data-ru="${esc(u.username)}" data-nm="${esc(u.name)}">Sửa tên</button> <button class="btn sm" data-uc="${esc(u.username)}" data-cv="${esc(u.classCode)}">Đổi mã lớp</button> ${isMain() ? `<button class="btn sm warn" data-du="${esc(u.username)}">${pend ? 'Từ chối' : 'Xóa'}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="9" class="empty">${pend ? 'Không có học sinh nào đang chờ duyệt ở mục này.' : 'Chưa có học sinh ở mục này.'}</td></tr>`}
     </tbody></table></div></div>`;
   document.getElementById('ur').onclick = async (ev) => { ev.target.disabled = true; await usersView(true); };
   const ua = document.getElementById('ua'); if (ua) ua.onclick = async () => { if (!confirm(`Duyệt ${users.length} học sinh đang chờ ở mục ${gname()}?`)) return; ua.disabled = true; try { const r2 = await post('approveall', { grade: view.grade < 0 ? 0 : view.grade, cls: view.cls }); toast('Đã duyệt ' + r2.approved + ' học sinh'); } catch (e) { alert(e.message); } await usersView(true); dash(false); };
@@ -265,7 +265,7 @@ async function adminsView() {
 
 function addView() {
   document.getElementById('panel').innerHTML = `<div class="card"><h2>Thêm đề mới</h2>
-    <p class="lead">Đề sẽ được gán cho: <b>${view.grade > 0 ? 'Lớp ' + view.grade + (view.cls && view.cls !== '*' ? ' · mã ' + esc(view.cls) : ' · chung cả khối') : 'mọi khối (hoặc theo khối ghi trong JSON)'}</b>. Dán nội dung JSON của đề (do em soạn cùng thầy) hoặc chọn file .json. Đề mới ở trạng thái <b>khóa</b>; thầy bấm “Xem thử” kiểm tra rồi mới “Mở bài”.</p>
+    <p class="lead">Đề sẽ được gán cho: <b>${view.grade > 0 ? gradeName(view.grade) + (view.cls && view.cls !== '*' ? ' · mã ' + esc(view.cls) : ' · chung cả khối') : 'mọi khối (hoặc theo khối ghi trong JSON)'}</b>. Dán nội dung JSON của đề (do em soạn cùng thầy) hoặc chọn file .json. Đề mới ở trạng thái <b>khóa</b>; thầy bấm “Xem thử” kiểm tra rồi mới “Mở bài”.</p>
     <input type="file" id="file" accept=".json,application/json" style="margin-bottom:10px">
     <textarea id="json" placeholder='{ "title": "...", "questions": [ ... ] }'></textarea>
     <label style="display:block;margin:10px 0"><input type="checkbox" id="rep"> Ghi đè nếu đã có đề trùng id (giữ nguyên các bài nộp cũ)</label>

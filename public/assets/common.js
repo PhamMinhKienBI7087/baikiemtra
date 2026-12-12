@@ -1,4 +1,10 @@
 // Hàm dùng chung cho các trang
+// Các khối: 10, 11, 12 và khối Khoa học tự nhiên (mã nội bộ 99).
+export const KHTN = 99;
+export const GRADES = [10, 11, 12, KHTN];
+export const gradeName = (g) => (Number(g) === KHTN ? 'Khoa học tự nhiên' : 'Lớp ' + g);
+export const gradeLow = (g) => (Number(g) === KHTN ? 'khối Khoa học tự nhiên' : 'lớp ' + g);
+export const gradeShort = (g) => (Number(g) === KHTN ? 'KHTN' : g);
 export const LEAF = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19c0-8 4-14 15-15 0 11-6 15-13 15" fill="#a3e635"/><path d="M4 20c3-6 7-9 12-11" stroke="#14532d" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
 export function esc(s) {

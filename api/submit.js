@@ -1,3 +1,4 @@
+import { gradeName } from '../lib/grades.js';
 import crypto from 'node:crypto';
 import { getStore } from '../lib/store.js';
 import { cleanAnswers, grade, reveal } from '../lib/grade.js';
@@ -27,7 +28,7 @@ export default wrap(async (req, res) => {
     if (!canAccess(row.exam, user)) return send(res, 403, { error: denyMsg(row.exam) });
   }
   const student = user
-    ? { name: user.name, className: 'Lớp ' + user.grade + (user.classCode ? ' · ' + user.classCode : ''), school: user.school, province: user.province }
+    ? { name: user.name, className: gradeName(user.grade) + (user.classCode ? ' · ' + user.classCode : ''), school: user.school, province: user.province }
     : {
       name: clean(b.student?.name, 80), className: clean(b.student?.className, 30),
       school: clean(b.student?.school, 100), province: clean(b.student?.province, 60),

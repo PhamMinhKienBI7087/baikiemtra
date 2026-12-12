@@ -1,3 +1,4 @@
+import { isGrade, gradeLow } from '../lib/grades.js';
 import { getStore } from '../lib/store.js';
 import { send, body, wrap } from '../lib/http.js';
 import { encryptPw, pwEquals, makeUserToken, currentUser, publicUser, normClass } from '../lib/user.js';
@@ -27,14 +28,14 @@ export default wrap(async (req, res) => {
     const nm = normalizeName(rawName);
     if (nm.error) return send(res, 400, { error: nm.error });
     const name = nm.name;
-    if (![10, 11, 12].includes(grade)) return send(res, 400, { error: 'Em chọn khối lớp 10, 11 hoặc 12.' });
+    if (!isGrade(grade)) return send(res, 400, { error: 'Em chọn khối: lớp 10, 11, 12 hoặc Khoa học tự nhiên.' });
     if (school.length < 2) return send(res, 400, { error: 'Em nhập tên trường.' });
     if (province.length < 2) return send(res, 400, { error: 'Em nhập tỉnh/thành phố.' });
     const classCode = normClass(b.classCode);
     const gradeClasses = (await store.listClasses()).filter((c) => c.grade === grade);
     if (gradeClasses.length) {
       if (!classCode) return send(res, 400, { error: 'Em nhập mã lớp do thầy cung cấp.' });
-      if (!gradeClasses.some((c) => c.code === classCode)) return send(res, 400, { error: `Mã lớp "${classCode}" chưa đúng với khối ${grade}. Em hỏi lại thầy mã lớp nhé.` });
+      if (!gradeClasses.some((c) => c.code === classCode)) return send(res, 400, { error: `Mã lớp "${classCode}" chưa đúng với ${gradeLow(grade)}. Em hỏi lại thầy mã lớp nhé.` });
     }
     const ok = await store.createUser({ username, displayName: display, name, grade, classCode: gradeClasses.length ? classCode : '', status: 'pending', school, province, pwEnc: encryptPw(pw) });
     if (!ok) return send(res, 409, { error: 'Tên đăng nhập này đã có người dùng, em chọn tên khác nhé.' });
